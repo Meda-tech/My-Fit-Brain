@@ -10,6 +10,8 @@ import { CRM_NOT_ASSIGNED } from '../../lib/roles';
 import { CrmPackagePanel } from '../../components/crm/CrmPackagePanel';
 import { formatAmount, formatDate } from '../../components/payments/format';
 import { milestoneLabel } from '../../lib/package';
+import { presentationLabel } from '../../lib/booking';
+import { CALL_KIND_LABELS, dueLabel, isCallLate } from '../../lib/calls';
 import { canViewCrm, crmPackagePayments, listCrmPackages, listCrmStaff, type CrmPackageRow } from '../../lib/services/crm';
 import { packageCalls, packageSessions } from '../../lib/services/sessions';
 
@@ -23,9 +25,38 @@ function nextLabel(r: CrmPackageRow): string {
   return milestoneLabel(r.remaining_paise > 0 && r.next_paid_paise !== null ? { session: r.next_session, paid_paise: r.next_paid_paise } : null);
 }
 
+/** "3/8". */
+function sessionsText(r: CrmPackageRow): string {
+  return `${r.sessions_done}/${r.sessions ?? 8}`;
+}
+
+/** "Session 2 · Thu, 3 Dec 2026, 10:00–10:30 am" · "Not booked" · "All completed". */
+function nextSessionText(r: CrmPackageRow): string {
+  if (r.booked) return `Session ${r.booked.session_no} · ${presentationLabel(r.booked.on_date, r.booked.start_time, r.booked.end_time)}`;
+  return r.sessions_done >= (r.sessions ?? 8) ? 'All completed' : 'Not booked';
+}
+
+// The open CRM call of a package: its name, and Due / Late; a Reminder call made for later says from when it shows.
+function OpenCall({ r, now }: { r: CrmPackageRow; now: Date }) {
+  const c = r.open_call;
+  if (!c) return <span className="text-ink-muted">—</span>;
+  const late = isCallLate(c.due_at, now);
+  const waiting = new Date(c.shows_at).getTime() > now.getTime();
+  return (
+    <>
+      <span className="font-medium text-ink">{CALL_KIND_LABELS[c.kind]}</span>
+      <span className={cn('block text-[12px]', late ? 'font-semibold text-coral-deep' : 'text-ink-muted')}>
+        {late ? 'Late · was due ' : waiting ? `From ${dueLabel(c.shows_at, now)} · due ` : 'Due '}
+        {dueLabel(c.due_at, now)}
+      </span>
+    </>
+  );
+}
+
 // CRM (owner, 2026-11-24): the packages that have started (paid in total reached the start amount), handed over by
 // the coordinators. A CRM person sees only their own clients; super admins see all, with a CRM filter. Each row:
-// client, phone, package, started on, paid so far, remaining, next milestone. A row opens a right-side panel with the
+// client, phone, package, started on, paid so far, remaining, next milestone, and (CRM sessions step 4, 2026-11-28)
+// sessions done ("3/8"), the next session or "Not booked", and the open call. A row opens a right-side panel with the
 // package journey (Sessions 1–8: Book session, Reschedule, locked sessions with the amount needed; CRM sessions step 1,
 // 2026-11-28) and the package payments with their proof links. Nothing from the assessment is shown: the database gives
 // a CRM login only these fields (crm_packages()), the sessions (crm_package_sessions()) and the package payments of
@@ -44,6 +75,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
     ? await Promise.all([crmPackagePayments(open.parent_purchase_id), packageSessions(open.id), packageCalls(open.id)])
     : [[], [], []];
 
+  const now = new Date();
   const href = (openId?: string) => {
     const q = new URLSearchParams();
     if (crmFilter) q.set('crm', crmFilter);
@@ -92,12 +124,19 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
                     <span className="shrink-0 rounded-full bg-mist px-2.5 py-0.5 text-[12px] font-semibold leading-4.5 text-teal">{nextLabel(r)}</span>
                   </div>
                   <p className="m-0 text-[14px] text-ink-soft">
-                    {r.package_name ?? 'Package'}
-                    {r.sessions ? `, ${r.sessions} sessions` : ''} · Started {formatDate(r.started_at)}
+                    {r.package_name ?? 'Package'} · Started {formatDate(r.started_at)}
+                  </p>
+                  <p className="m-0 text-[14px] text-ink">
+                    Sessions {sessionsText(r)} · Next: {nextSessionText(r)}
                   </p>
                   <p className="m-0 text-[14px] text-ink">
                     Paid {formatAmount(r.paid_paise)} of {formatAmount(r.total_paise)} · Remaining {formatAmount(r.remaining_paise)}
                   </p>
+                  {r.open_call && (
+                    <p className="m-0 text-[14px]">
+                      <OpenCall r={r} now={now} />
+                    </p>
+                  )}
                   {superAdmin && <p className="m-0 text-[13px] text-ink-muted">CRM: {r.crm_name ?? 'Not assigned yet'}</p>}
                 </li>
               ))}
@@ -108,7 +147,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
               <table className="w-full text-left text-[14px]">
                 <thead className="bg-cream text-[12px] uppercase tracking-[0.06em] text-ink-muted">
                   <tr>
-                    {['Client', 'Phone', 'Package', 'Started on', 'Paid so far', 'Remaining', 'Next milestone', ...(superAdmin ? ['CRM'] : [])].map((h) => (
+                    {['Client', 'Phone', 'Package', 'Started on', 'Paid so far', 'Remaining', 'Next milestone', 'Sessions', 'Next session', 'Open call', ...(superAdmin ? ['CRM'] : [])].map((h) => (
                       <th key={h} className={TH}>
                         {h}
                       </th>
@@ -124,14 +163,16 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
                         </Link>
                       </td>
                       <td className={cn(TD, 'whitespace-nowrap font-mono text-[13px]')}>{r.phone}</td>
-                      <td className={TD}>
-                        {r.package_name ?? 'Package'}
-                        {r.sessions ? <span className="block text-[12px] text-ink-muted">{r.sessions} sessions</span> : null}
-                      </td>
+                      <td className={TD}>{r.package_name ?? 'Package'}</td>
                       <td className={cn(TD, 'whitespace-nowrap')}>{formatDate(r.started_at)}</td>
                       <td className={cn(TD, 'whitespace-nowrap font-medium text-teal')}>{formatAmount(r.paid_paise)}</td>
                       <td className={cn(TD, 'whitespace-nowrap')}>{formatAmount(r.remaining_paise)}</td>
                       <td className={TD}>{nextLabel(r)}</td>
+                      <td className={cn(TD, 'whitespace-nowrap font-medium text-ink')}>{sessionsText(r)}</td>
+                      <td className={TD}>{nextSessionText(r)}</td>
+                      <td className={TD}>
+                        <OpenCall r={r} now={now} />
+                      </td>
                       {superAdmin && <td className={TD}>{r.crm_name ?? <span className="text-ink-muted">Not assigned yet</span>}</td>}
                     </tr>
                   ))}
@@ -142,7 +183,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
         )}
       </Card>
 
-      {open && <CrmPackagePanel pkg={open} payments={payments} sessions={sessions} calls={calls} closeHref={href()} showCrm={superAdmin} now={new Date()} />}
+      {open && <CrmPackagePanel pkg={open} payments={payments} sessions={sessions} calls={calls} closeHref={href()} showCrm={superAdmin} now={now} />}
     </AdminShell>
   );
 }
