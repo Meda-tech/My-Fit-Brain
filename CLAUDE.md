@@ -621,8 +621,8 @@ results with you"). The client never sees a report in the app.
   payments with proof links (both collapsed), and Add package payment while something remains. **In the database**: `crm_packages()` (checks the signed-in user) is the
   only way a CRM login reads a client's name; RESTRICTIVE rules close `clients`, `attempts`, `attempt_answers`,
   `attempt_details`, `attempt_results`, `attempt_alerts`, `attempt_conclusions` and `questionnaire_versions` for a CRM
-  login; `package_payments`: only those of their own clients' packages. In the app a CRM has one menu item and every
-  other page sends them to `/crm` (`isCrm()`, `CRM_HOME` in `admin/lib/roles.ts`).
+  login; `package_payments`: only those of their own clients' packages. In the app a CRM has two menu items, My tasks (their
+  CRM calls) and CRM; every other page sends them to `/crm` (`isCrm()`, `CRM_HOME` in `admin/lib/roles.ts`).
 - **Coordinator after the handover**: the assessment purchase is read-only, labelled "Package started – with CRM"; they
   see the payments they collected ("Collected before the handover"), never the payments made after it
   (`package_payments.after_handover`, RESTRICTIVE rule) and no Package purchase row (RESTRICTIVE rule on `purchases`:
@@ -632,8 +632,8 @@ results with you"). The client never sees a report in the app.
 
 ### Package sessions (CRM sessions, owner 2026-11-28; STAGING only, branch `step-crm-sessions`)
 
-Built step by step: 1 sessions and booking (done) · 2 CRM calls · 3 counsellor and session notes · 4 CRM dashboard and
-end-to-end checks. **Counsellor availability is not changed**: sessions use the same slots as report presentations.
+Built step by step: 1 sessions and booking (done) · 2 CRM calls (done) · 3 counsellor and session notes · 4 CRM
+dashboard and end-to-end checks. **Counsellor availability is not changed**: sessions use the same slots as report presentations.
 
 - **Step 1** — migrations `20261128000000_package_sessions.sql` then `20261128000001_package_sessions_keep_fix.sql`;
   checks `docs/tasks/39-package-sessions-verify.sql`; behaviour test `supabase/staging/staging-test-package-sessions.sql`
@@ -673,7 +673,45 @@ end-to-end checks. **Counsellor availability is not changed**: sessions use the 
 - Not in this phase: client no-show, reschedule to next week, client self-booking, anything after 8 sessions. A booked
   session whose week has passed without being marked done cannot be moved.
 - Staging: five fake clients with started packages, all with `crm@example.com`
-  (`supabase/staging/staging-crm-sessions-setup.sql`).
+  (`supabase/staging/staging-crm-sessions-setup.sql`; phones +91 99999 00801–00805, a range no behaviour test uses).
+
+**Step 2 — CRM calls** (migrations `20261128100000_crm_calls.sql` then `20261128100001_reminder_due_now.sql`; checks
+`docs/tasks/40-crm-calls-verify.sql`; behaviour test `supabase/staging/staging-test-crm-calls.sql`, rolled back). Wider
+allowed values (standing permission): `calls.kind` + the CRM kinds, `calls.outcome` + `session_booked`, `session_done`,
+`call_logs.choice` + `confirmed`, `call_logs.event` + `session_booked`, `session_done`, `session_rescheduled`.
+
+- CRM calls sit on the **Package purchase**, in the same `calls` / `call_logs` tables. The rule "one call per purchase
+  and kind" is kept, so a per-session call carries its session in the stored kind: `welcome`, `reminder_<n>`,
+  `session_booking_<n>`, `instalment_<n>` (+ `calls.session_no`). Screens always use the plain kind: `callKind()` in
+  `admin/lib/calls.ts` strips the number (`CrmCallKind`, `CRM_CALL_KINDS`, `COORDINATOR_CALL_KINDS`).
+- **Welcome call**: made when the package starts (trigger on `purchases`); due 2 working hours later; closes when
+  Session 1 is booked. Packages already started when the file runs get the call their sessions ask for.
+- **Reminder call**: one per booked session (`reminder_times()`): session before 11:00 am or on a Sunday → shows
+  4:00 pm, due 6:00 pm on the previous working day (Mon–Sat); 11:00 am or later → shows 9:00 am, due 11:00 am on the
+  session day. `calls.created_at` = when it shows: My tasks lists a call only from then. Booked after that due time →
+  shows at once, due by the session's start (never late at birth). **Talked to client closes it** (stored as choice
+  `confirmed`, outcome `done`); it also closes when the session is marked done. A reschedule moves it to the new time
+  and reopens it when it was closed (`crm_reminder_set()`).
+- **Session booking call** / **Instalment call**: made when a session is marked done, by the milestones at that moment
+  (next session paid → Session booking; not paid → Instalment, "₹X needed for Session N"); due 2 working hours later;
+  both close when the next session is booked. After the last session: no call.
+- All of it follows the sessions through `crm_calls_sync(package)` (triggers on `purchases` and `package_sessions`;
+  idempotent). No scheduler, and `calls_sync()` is not needed for CRM calls.
+- **Mark as call done** on CRM calls (`call_mark()`): Talked to client · Not picked / Call later (follow-up within
+  2 working days); **no Not interested**; only the client's CRM or a super admin.
+- Payment, Assessment and Booking calls are never made on a Package purchase (`calls_before_system_trigger()`, and
+  `calls_sync()` only visits assessment purchases).
+- **Who sees them**: the client's CRM (RLS `calls_select_crm`) and super admins; coordinators none. `crm_tasks()`
+  (checks the signed-in user) feeds My tasks.
+- **My tasks** (`/tasks`): a CRM sees their CRM calls (menu: My tasks · CRM); super admins see coordinators' and CRM
+  calls in one list, with one staff filter (coordinators and "CRM: name"); `listTasks()` reads the coordinators' kinds
+  only, `listCrmTasks()` the CRM calls. Row buttons: Book session (Welcome, Session booking, Instalment, when the
+  session can be booked), Add package payment (Instalment), Reschedule (Reminder), Mark as call done. A row opens the
+  package on `/crm`.
+- **CRM side panel**: the call to make now in a box above the journey (name, session, Due / Late, Mark as call done; a
+  Reminder call made for later says from when it is in My tasks); every call with its attempts is nested under its
+  session in the Package journey (`PackageCall`, `openPackageCall()` in `admin/lib/sessions.ts`; tests
+  `admin/test/crm-calls.test.ts`).
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
@@ -1041,6 +1079,6 @@ existing migrations, `.env*` files.
   (`D:\Tech\Meda\backups\prod-2026-11-25-1209`); no checks on production (owner's decision). CRM staff: Anushka. From
   then on the owner runs production SQL again.
 - **In progress on STAGING: CRM sessions** (owner, 2026-11-28; branch `step-crm-sessions`, nothing on production).
-  Step 1 (sessions and booking) done on staging 2026-11-28; steps 2–4 (CRM calls, counsellor and session notes, CRM
-  dashboard and end-to-end checks) follow, one at a time. Files to paste later: `docs/deploy/production-log.md`.
+  Steps 1 (sessions and booking) and 2 (CRM calls) done on staging 2026-11-28; steps 3–4 (counsellor and session notes,
+  CRM dashboard and end-to-end checks) follow, one at a time. Files to paste later: `docs/deploy/production-log.md`.
 - Next: Task 07 — polish.
