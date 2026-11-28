@@ -617,8 +617,8 @@ results with you"). The client never sees a report in the app.
   super admins always (`packageBalanceFor()`, `package_payment_add()`).
 - **CRM sees only** (Admin → **CRM**, `/crm`; a CRM their own clients, super admins all with a CRM filter): client
   name, phone, package, started on, paid so far, remaining, next milestone ("₹15,000 before session 2" / "Fully paid").
-  A row opens a side panel: the milestones and the package payments with proof links, and Add package payment while
-  something remains. No session features yet. **In the database**: `crm_packages()` (checks the signed-in user) is the
+  A row opens a side panel: the package journey (sessions, see "Package sessions"), the milestones and the package
+  payments with proof links (both collapsed), and Add package payment while something remains. **In the database**: `crm_packages()` (checks the signed-in user) is the
   only way a CRM login reads a client's name; RESTRICTIVE rules close `clients`, `attempts`, `attempt_answers`,
   `attempt_details`, `attempt_results`, `attempt_alerts`, `attempt_conclusions` and `questionnaire_versions` for a CRM
   login; `package_payments`: only those of their own clients' packages. In the app a CRM has one menu item and every
@@ -629,6 +629,51 @@ results with you"). The client never sees a report in the app.
   Package rows are for super admins). My tasks no longer lists the call.
 - Staging: fake CRM logins `crm@example.com`, `crm2@example.com` (`supabase/staging/staging-add-crm-logins.sql`); six
   fake clients at the Package call stage (`supabase/staging/staging-part-payments-setup.sql`).
+
+### Package sessions (CRM sessions, owner 2026-11-28; STAGING only, branch `step-crm-sessions`)
+
+Built step by step: 1 sessions and booking (done) · 2 CRM calls · 3 counsellor and session notes · 4 CRM dashboard and
+end-to-end checks. **Counsellor availability is not changed**: sessions use the same slots as report presentations.
+
+- **Step 1** — migrations `20261128000000_package_sessions.sql` then `20261128000001_package_sessions_keep_fix.sql`;
+  checks `docs/tasks/39-package-sessions-verify.sql`; behaviour test `supabase/staging/staging-test-package-sessions.sql`
+  (rolled back). Wider rule (standing permission): `client_counsellors_source` (+ assigned by a session,
+  `client_counsellors.session_id`).
+- `package_sessions` (Package purchase, session number, counsellor, date and slot, Booked / Done, booked by / at;
+  unique per package and number, unique per counsellor slot; never deleted) and `package_session_moves` (every
+  reschedule: from, to, who, when; never changed). RLS: super admins all, a CRM their own clients' packages
+  (`crm_package_ids()`); coordinators none; counsellors in step 3.
+- **A session slot is booked for everyone**: `availability_booked()` reads presentations and sessions, so the
+  availability screen, Book presentation and Mark off / Undo all see it. Same per-counsellor-day lock as presentations.
+- **Rules, all in the database** (`package_session_book()`, `package_session_move()`; the reasons come from
+  `package_session_blocked()` and `package_session_day_reason()`):
+  - payment: paid in total ≥ the session's milestone from Settings (`package_session_required()`; TS twin
+    `sessionRequiredPaise()` in `admin/lib/sessions.ts`, same cases in both tests): the milestone of that session or
+    of the nearest earlier one; after the last milestone the full amount ("₹5,000 needed to unlock Session 2.");
+  - one at a time: "Session 1 must be marked done first.";
+  - dates: this calendar week (Mon–Sun, `week_monday()`) and next week only; one session per calendar week;
+  - gap: date ≥ previous session's date + 5 days ("Needs 4 days after Saturday's session.");
+  - a free future slot of an active counsellor (`counsellor_slots()`); Sunday only with custom slots;
+  - **Reschedule**: a booked session, to another free slot (any active counsellor) in the SAME calendar week, same gap
+    rule; a direct change of a session's slot is refused (trigger).
+- The counsellor gets access to the client when a session is booked or moved to them (trigger → `client_counsellors`).
+  **Move clients** (counsellor) also moves upcoming sessions (same time, clash list, `counsellor_client_moves.session_ids`);
+  Make inactive is refused while a counsellor has upcoming sessions.
+- **Who**: the client's CRM for their own clients, super admins for everyone (`package_session_staff()`; the service
+  checks `crm_package_ids()` under RLS first). Reads: `crm_package_sessions()` (checks the signed-in user; counsellor
+  names and reschedules, nothing else), `package_session_options()` (server only: the dates of the window with the
+  reason each is not allowed, and the free slots).
+- **CRM side panel** (`components/crm/CrmPackagePanel.tsx`): ONE **Package journey** (`buildPackageJourney()` in
+  `admin/lib/sessions.ts`, tests `admin/test/sessions.test.ts`; shown by the same `JourneyView`, new status `locked`):
+  Sessions 1–8 with Planned (the slot) and Actual (done), 🔒 locked sessions with the amount needed, and under each
+  session, in time order: booked, rescheduled, done, and the package payments made while it was the next session.
+  **Book session** on the next session's row (the main button when it can be booked; else Add package payment),
+  **Reschedule** on a booked one. One dialog for both (`components/sessions/BookSessionButton.tsx`): every date of the
+  window, with free slots by counsellor or the reason it is not allowed.
+- Not in this phase: client no-show, reschedule to next week, client self-booking, anything after 8 sessions. A booked
+  session whose week has passed without being marked done cannot be moved.
+- Staging: five fake clients with started packages, all with `crm@example.com`
+  (`supabase/staging/staging-crm-sessions-setup.sql`).
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
@@ -995,4 +1040,7 @@ existing migrations, `.env*` files.
   on production, run by Claude with the owner's permission for that go-live only, after a backup
   (`D:\Tech\Meda\backups\prod-2026-11-25-1209`); no checks on production (owner's decision). CRM staff: Anushka. From
   then on the owner runs production SQL again.
+- **In progress on STAGING: CRM sessions** (owner, 2026-11-28; branch `step-crm-sessions`, nothing on production).
+  Step 1 (sessions and booking) done on staging 2026-11-28; steps 2–4 (CRM calls, counsellor and session notes, CRM
+  dashboard and end-to-end checks) follow, one at a time. Files to paste later: `docs/deploy/production-log.md`.
 - Next: Task 07 — polish.

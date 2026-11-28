@@ -77,7 +77,15 @@ token table).
 
 ## To paste later, in order
 
-Nothing waiting. (Rows 46–47 went live on 2026-11-25, 12:10 pm IST.)
+**CRM sessions (owner, 2026-11-28; branch `step-crm-sessions`).** On staging only. Paste nothing until the whole phase
+(steps 1–4) is tested; the list grows with each step.
+
+| # | File | On staging since | Checks |
+|---|---|---|---|
+| 1 | `20261128000000_package_sessions.sql` (step 1: package sessions and booking. New tables `package_sessions` and `package_session_moves`; book / reschedule functions with every rule; a session slot is booked for everyone (new body for `availability_booked()`, counsellor availability itself unchanged); the counsellor gets access to the client (new column `client_counsellors.session_id`; WIDER rule, standing permission: `client_counsellors_source`); Move clients (counsellor) also moves upcoming sessions (new column `counsellor_client_moves.session_ids`, new bodies for three functions); removes nothing) | 2026-11-28 | (after row 2) |
+| 2 | `20261128000001_package_sessions_keep_fix.sql` (step 1 fix: a direct change of a session's slot is always refused; new body for one trigger function only; removes nothing). **Paste right after row 1.** | 2026-11-28 | `docs/tasks/39-package-sessions-verify.sql` (16 rows) |
+
+(Rows 46–47 went live on 2026-11-25, 12:10 pm IST.)
 
 (Row 45 went live on 2026-11-23, 4:58 pm IST.)
 
