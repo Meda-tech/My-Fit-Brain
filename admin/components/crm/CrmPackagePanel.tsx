@@ -1,9 +1,13 @@
 import { Check, Phone } from 'lucide-react';
 import { SidePanel } from '../purchases/SidePanel';
+import { JourneyView } from '../purchases/JourneyView';
 import { PackagePaymentDialog } from '../packages/PackagePaymentDialog';
+import { BookSessionButton } from '../sessions/BookSessionButton';
 import { formatAmount, formatDate, formatDateTime, paymentMethodLabel } from '../payments/format';
 import { cn } from '../brand';
+import { presentationLabel } from '../../lib/booking';
 import { milestoneLabel, type PackagePayment } from '../../lib/package';
+import { buildPackageJourney, type PackageSession } from '../../lib/sessions';
 import type { CrmPackageRow } from '../../lib/services/crm';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -15,23 +19,53 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-// One package in a right-side panel (CRM page): the client's name and phone, package · paid so far · remaining, the
-// next milestone and the milestone list, and the package payments with their proof links. "Add package payment" while
-// something remains. Nothing from the assessment is shown here, and there are no session features yet.
+const SUMMARY = 'flex min-h-11 cursor-pointer list-none items-center gap-2 font-semibold text-teal';
+
+// One package in a right-side panel (CRM page): the client's name and phone, package · paid so far · remaining, then
+// ONE package journey: Sessions 1–8 with Planned (the booked slot) and Actual (marked done), locked sessions with the
+// amount still needed, and under each session what happened in time order (booked, rescheduled, done, package
+// payments). "Book session" sits on the next session's row, "Reschedule" on a booked one. The milestones and the
+// package payments with their proof links are collapsed below. Nothing from the assessment is shown here.
 export function CrmPackagePanel({
   pkg,
   payments,
+  sessions,
   closeHref,
   showCrm,
+  now,
 }: {
   pkg: CrmPackageRow;
   payments: PackagePayment[];
+  sessions: PackageSession[];
   closeHref: string;
   /** Super admins: who the CRM person is. */
   showCrm: boolean;
+  now: Date;
 }) {
   const clientLabel = pkg.client_name ?? pkg.phone;
   const next = pkg.remaining_paise > 0 && pkg.next_paid_paise !== null ? { session: pkg.next_session, paid_paise: pkg.next_paid_paise } : null;
+  const tasks = buildPackageJourney(
+    { sessionsTotal: pkg.sessions ?? 8, totalPaise: pkg.total_paise, paidPaise: pkg.paid_paise, milestones: pkg.milestones, sessions, payments },
+    now
+  );
+  // The one main button: Book session when the next session can be booked, else Add package payment.
+  const bookable = tasks.some((t) => t.canBook);
+  const actions: Record<string, React.ReactNode> = {};
+  for (const t of tasks) {
+    if (t.canBook) {
+      actions[t.key] = <BookSessionButton packageId={pkg.id} sessionNo={t.sessionNo} clientLabel={clientLabel} variant="primary" />;
+    } else if (t.session && t.status === 'open') {
+      actions[t.key] = (
+        <BookSessionButton
+          packageId={pkg.id}
+          sessionNo={t.sessionNo}
+          clientLabel={clientLabel}
+          reschedule={{ sessionId: t.session.id, current: presentationLabel(t.session.on_date, t.session.start_time, t.session.end_time) }}
+        />
+      );
+    }
+  }
+
   return (
     <SidePanel title={pkg.client_name ?? 'Not registered yet'} closeHref={closeHref}>
       <div className="mb-5 grid gap-1">
@@ -69,26 +103,26 @@ export function CrmPackagePanel({
       <p className="m-0 mb-4 text-[14px] font-medium text-teal">Next milestone: {milestoneLabel(next)}</p>
       {pkg.remaining_paise > 0 && (
         <div className="mb-6">
-          <PackagePaymentDialog purchaseId={pkg.parent_purchase_id} clientLabel={clientLabel} variant="primary" />
+          <PackagePaymentDialog purchaseId={pkg.parent_purchase_id} clientLabel={clientLabel} variant={bookable ? 'secondary' : 'primary'} />
         </div>
       )}
 
+      <JourneyView tasks={tasks} actions={actions} heading="Package journey" numbered={false} />
+
       {pkg.milestones.length > 0 && (
-        <section aria-labelledby="crm-milestones" className="mb-6">
-          <h3 id="crm-milestones" className="mb-2 text-[16px] font-semibold text-teal">
-            Milestones
-          </h3>
-          <ul className="m-0 grid list-none gap-1.5 p-0">
+        <details className="group border-t border-sand pt-3">
+          <summary className={SUMMARY}>
+            <span className="transition-transform group-open:rotate-90" aria-hidden>
+              ›
+            </span>
+            Milestones ({pkg.milestones.length})
+          </summary>
+          <ul className="m-0 mt-2 mb-3 grid list-none gap-1.5 p-0">
             {pkg.milestones.map((m) => {
               const met = pkg.paid_paise >= m.paid_paise;
               return (
                 <li key={`${m.session}-${m.paid_paise}`} className="flex items-center gap-2.5 text-[14px]">
-                  <span
-                    className={cn(
-                      'flex h-6 w-6 shrink-0 items-center justify-center rounded-full',
-                      met ? 'bg-teal text-white' : 'border-2 border-sand bg-white'
-                    )}
-                  >
+                  <span className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-full', met ? 'bg-teal text-white' : 'border-2 border-sand bg-white')}>
                     {met && <Check size={13} strokeWidth={3} aria-hidden />}
                   </span>
                   <span className={met ? 'text-ink' : 'text-ink-soft'}>
@@ -99,17 +133,20 @@ export function CrmPackagePanel({
               );
             })}
           </ul>
-        </section>
+        </details>
       )}
 
-      <section aria-labelledby="crm-payments">
-        <h3 id="crm-payments" className="mb-2 text-[16px] font-semibold text-teal">
+      <details className="group border-t border-sand pt-3">
+        <summary className={SUMMARY}>
+          <span className="transition-transform group-open:rotate-90" aria-hidden>
+            ›
+          </span>
           Package payments ({payments.length})
-        </h3>
+        </summary>
         {payments.length === 0 ? (
-          <p className="m-0 text-[14px] text-ink-muted">No payments to show.</p>
+          <p className="m-0 mt-2 text-[14px] text-ink-muted">No payments to show.</p>
         ) : (
-          <ul className="m-0 grid list-none gap-3 p-0">
+          <ul className="m-0 mt-2 grid list-none gap-3 p-0">
             {payments.map((p) => {
               const manual = p.provider === 'offline';
               return (
@@ -143,7 +180,7 @@ export function CrmPackagePanel({
             })}
           </ul>
         )}
-      </section>
+      </details>
     </SidePanel>
   );
 }

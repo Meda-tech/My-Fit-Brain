@@ -274,14 +274,14 @@ interface ClashRow {
 
 /**
  * Move every client of one counsellor to another active counsellor: their access, and their upcoming booked
- * presentations at the same date and time (past ones keep their counsellor). Super Admin only. When the new counsellor
+ * presentations and package sessions at the same date and time (past ones keep their counsellor). Super Admin only. When the new counsellor
  * is not free at any of those times nothing moves and `clashes` lists them ("Client · Mon, 23 Nov 2026, 10:00–10:30 am").
  * Logged in counsellor_client_moves.
  */
 export async function moveCounsellorClients(
   fromId: string,
   toId: string
-): Promise<TeamServiceResult<{ clients: number; presentations: number; toName: string }> & { clashes?: string[] }> {
+): Promise<TeamServiceResult<{ clients: number; presentations: number; sessions: number; toName: string }> & { clashes?: string[] }> {
   const staff = await getCurrentStaff();
   if (!staff || !staff.isSuperAdmin) {
     return { success: false, error: 'Unauthorized: Only Super Admin can move clients.' };
@@ -319,10 +319,15 @@ export async function moveCounsellorClients(
     console.error('Failed to move counsellor clients:', error);
     return { success: false, error: 'The clients could not be moved. Please try again.' };
   }
-  const moved = (data ?? {}) as { clients?: number; presentations?: number };
+  const moved = (data ?? {}) as { clients?: number; presentations?: number; sessions?: number };
   return {
     success: true,
-    data: { clients: Number(moved.clients ?? 0), presentations: Number(moved.presentations ?? 0), toName: to.full_name as string },
+    data: {
+      clients: Number(moved.clients ?? 0),
+      presentations: Number(moved.presentations ?? 0),
+      sessions: Number(moved.sessions ?? 0),
+      toName: to.full_name as string,
+    },
   };
 }
 

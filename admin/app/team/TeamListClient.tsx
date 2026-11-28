@@ -453,7 +453,7 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
             </h2>
             <p className="text-[14px] text-ink-soft mb-4">
               {moveFrom.role === 'counsellor'
-                ? `All ${clientsOf(moveFrom)} clients of ${moveFrom.full_name} go to the counsellor you choose, with their upcoming presentations at the same date and time. ${moveFrom.full_name} no longer sees them. Past presentations stay with ${moveFrom.full_name}.`
+                ? `All ${clientsOf(moveFrom)} clients of ${moveFrom.full_name} go to the counsellor you choose, with their upcoming presentations and sessions at the same date and time. ${moveFrom.full_name} no longer sees them. Past presentations and sessions stay with ${moveFrom.full_name}.`
                 : moveFrom.role === 'crm'
                   ? `All ${clientsOf(moveFrom)} clients of ${moveFrom.full_name}, with their packages, go to the CRM you choose. ${moveFrom.full_name} no longer sees them.`
                   : `All ${clientsOf(moveFrom)} clients of ${moveFrom.full_name}, with their purchases, go to the coordinator you choose.`}

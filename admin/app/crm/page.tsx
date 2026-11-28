@@ -11,6 +11,7 @@ import { CrmPackagePanel } from '../../components/crm/CrmPackagePanel';
 import { formatAmount, formatDate } from '../../components/payments/format';
 import { milestoneLabel } from '../../lib/package';
 import { canViewCrm, crmPackagePayments, listCrmPackages, listCrmStaff, type CrmPackageRow } from '../../lib/services/crm';
+import { packageSessions } from '../../lib/services/sessions';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,8 +26,10 @@ function nextLabel(r: CrmPackageRow): string {
 // CRM (owner, 2026-11-24): the packages that have started (paid in total reached the start amount), handed over by
 // the coordinators. A CRM person sees only their own clients; super admins see all, with a CRM filter. Each row:
 // client, phone, package, started on, paid so far, remaining, next milestone. A row opens a right-side panel with the
-// package payments and their proof links. No session features yet. Nothing from the assessment is shown: the database
-// gives a CRM login only these fields (crm_packages()) and the package payments of their own clients.
+// package journey (Sessions 1–8: Book session, Reschedule, locked sessions with the amount needed; CRM sessions step 1,
+// 2026-11-28) and the package payments with their proof links. Nothing from the assessment is shown: the database gives
+// a CRM login only these fields (crm_packages()), the sessions (crm_package_sessions()) and the package payments of
+// their own clients.
 export default async function CrmPage({ searchParams }: { searchParams: Promise<{ crm?: string; open?: string }> }) {
   const { profile } = await requireStaff();
   if (!canViewCrm(profile.role)) redirect('/dashboard');
@@ -37,7 +40,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
   const [all, staff] = await Promise.all([listCrmPackages(), superAdmin ? listCrmStaff() : Promise.resolve([])]);
   const rows = all.filter((r) => !crmFilter || (crmFilter === CRM_NOT_ASSIGNED ? !r.crm_id : r.crm_id === crmFilter));
   const open = sp.open && UUID.test(sp.open) ? all.find((r) => r.id === sp.open) ?? null : null;
-  const payments = open ? await crmPackagePayments(open.parent_purchase_id) : [];
+  const [payments, sessions] = open ? await Promise.all([crmPackagePayments(open.parent_purchase_id), packageSessions(open.id)]) : [[], []];
 
   const href = (openId?: string) => {
     const q = new URLSearchParams();
@@ -50,7 +53,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
     <AdminShell fullName={profile.full_name} role={profile.role}>
       <PageHeader
         title="CRM"
-        description={superAdmin ? 'Every package that has started. Pick a CRM person to see theirs.' : 'The packages of your clients. Open one to see its payments.'}
+        description={superAdmin ? 'Every package that has started. Pick a CRM person to see theirs.' : 'The packages of your clients. Open one to book its sessions and see its payments.'}
       />
       {superAdmin && (
         <div className="mb-5">
@@ -137,7 +140,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
         )}
       </Card>
 
-      {open && <CrmPackagePanel pkg={open} payments={payments} closeHref={href()} showCrm={superAdmin} />}
+      {open && <CrmPackagePanel pkg={open} payments={payments} sessions={sessions} closeHref={href()} showCrm={superAdmin} now={new Date()} />}
     </AdminShell>
   );
 }

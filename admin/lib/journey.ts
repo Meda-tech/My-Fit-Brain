@@ -24,7 +24,8 @@ import { paymentMethodLabel } from '../components/payments/format';
 import { CALL_EVENT_LABELS, CALL_REASON_LABELS, choiceLabel, type CallChoice, type CallEvent, type CallKind, type CallOutcome, type CallReason } from './calls';
 
 export type JourneyTaskKey = 'payment' | 'assessment' | 'booking' | 'presentation' | 'package' | 'pending';
-export type JourneyStatus = 'done' | 'open' | 'upcoming' | 'not_interested' | 'not_needed' | 'before_system';
+/** 'locked' is used by the package journey only (lib/sessions.ts): a session that is not paid for yet. */
+export type JourneyStatus = 'done' | 'open' | 'upcoming' | 'not_interested' | 'not_needed' | 'before_system' | 'locked';
 
 export const JOURNEY_TASK_TITLES: Record<JourneyTaskKey, string> = {
   payment: 'Payment call',
@@ -51,6 +52,7 @@ export const JOURNEY_STATUS_LABELS: Record<JourneyStatus, string> = {
   not_interested: 'Not interested',
   not_needed: 'Not needed',
   before_system: 'Before the system',
+  locked: 'Locked',
 };
 
 /** One nested line: a call attempt, a client step, or a system note. */

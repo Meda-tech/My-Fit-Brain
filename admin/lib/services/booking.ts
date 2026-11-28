@@ -98,18 +98,22 @@ export async function bookingsOfDay(counsellorId: string, date: string): Promise
   const { profile } = await requireStaff();
   if (profile.role !== 'super_admin') return new Map();
   const db = await createClient();
-  const { data } = await db
-    .from('presentation_bookings')
-    .select('start_time, purchases(client_id, phone, coordinator_id)')
-    .eq('counsellor_id', counsellorId)
-    .eq('on_date', date)
-    .eq('status', 'booked')
-    .not('start_time', 'is', null); // a presentation marked by an admin uses no slot
+  // A slot is booked by a report presentation or by a package session (CRM sessions, 2026-11-28): both at once.
+  const [{ data }, { data: sessionData }] = await Promise.all([
+    db
+      .from('presentation_bookings')
+      .select('start_time, purchases(client_id, phone, coordinator_id)')
+      .eq('counsellor_id', counsellorId)
+      .eq('on_date', date)
+      .eq('status', 'booked')
+      .not('start_time', 'is', null), // a presentation marked by an admin uses no slot
+    db.from('package_sessions').select('start_time, purchases(client_id, phone, coordinator_id)').eq('counsellor_id', counsellorId).eq('on_date', date),
+  ]);
   type Row = {
     start_time: string;
     purchases: { client_id: string | null; phone: string; coordinator_id: string | null } | { client_id: string | null; phone: string; coordinator_id: string | null }[] | null;
   };
-  const rows = ((data ?? []) as unknown as Row[])
+  const rows = ([...(data ?? []), ...(sessionData ?? [])] as unknown as Row[])
     .map((r) => ({ start: r.start_time, p: Array.isArray(r.purchases) ? r.purchases[0] : r.purchases }))
     .filter((r): r is { start: string; p: { client_id: string | null; phone: string; coordinator_id: string | null } } => !!r.p);
   const names = await nameLookup(db, rows.map((r) => r.p));

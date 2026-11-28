@@ -77,10 +77,13 @@ export async function moveClientsAction(
     }
     revalidatePath('/team');
     revalidatePath('/presentations');
-    const { clients, presentations, toName } = result.data;
+    revalidatePath('/crm');
+    const { clients, presentations, sessions, toName } = result.data;
     const parts = [`${clients} ${clients === 1 ? 'client' : 'clients'}`];
     if (presentations > 0) parts.push(`${presentations} upcoming ${presentations === 1 ? 'presentation' : 'presentations'}`);
-    return { success: true, message: `${parts.join(' and ')} moved to ${toName}.` };
+    if (sessions > 0) parts.push(`${sessions} upcoming ${sessions === 1 ? 'session' : 'sessions'}`);
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+    return { success: true, message: `${list} moved to ${toName}.` };
   }
   const result = await moveCoordinatorClients(fromId, toId);
   if (!result.success || !result.data) {

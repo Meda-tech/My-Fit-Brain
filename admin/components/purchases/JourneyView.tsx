@@ -1,11 +1,17 @@
-import { Check, Minus, X } from 'lucide-react';
+import { Check, Lock, Minus, X } from 'lucide-react';
 import { cn } from '../brand';
 import { formatDateTime } from '../payments/format';
-import { JOURNEY_STATUS_LABELS, type JourneyItem, type JourneyStatus, type JourneyTask, type JourneyTaskKey } from '../../lib/journey';
+import { JOURNEY_STATUS_LABELS, type JourneyItem, type JourneyStatus, type JourneyTask } from '../../lib/journey';
+
+/** One row: a task of the purchase journey, or a session of the package journey (lib/sessions.ts). */
+export type JourneyRow = Pick<
+  JourneyTask,
+  'title' | 'who' | 'status' | 'planned' | 'plannedLabel' | 'statusNote' | 'actual' | 'late' | 'actualLate' | 'notNeeded' | 'items'
+> & { key: string; whoRole: string };
 
 // The purchase journey as our team's five tasks, with call attempts and the client's steps nested under each
 // (lib/journey.ts builds it). Status: done ✓ · open ● · upcoming ○ · not interested ✕ · not needed (strikethrough) ·
-// before the system (quiet dash: an old purchase, no automatic call).
+// before the system (quiet dash: an old purchase, no automatic call) · locked (a session not paid for yet).
 // Calm colours: teal for done and open, quiet for the rest; coral-deep only for "late".
 
 function StatusIcon({ status }: { status: JourneyStatus }) {
@@ -27,6 +33,12 @@ function StatusIcon({ status }: { status: JourneyStatus }) {
       return (
         <span className={cn(base, 'border border-ink-muted bg-white text-ink-muted')}>
           <X size={14} strokeWidth={2.5} aria-hidden />
+        </span>
+      );
+    case 'locked':
+      return (
+        <span className={cn(base, 'border border-sand bg-cream text-ink-muted')}>
+          <Lock size={13} strokeWidth={2} aria-hidden />
         </span>
       );
     case 'not_needed':
@@ -58,7 +70,7 @@ function Item({ item }: { item: JourneyItem }) {
   );
 }
 
-function Times({ t }: { t: JourneyTask }) {
+function Times({ t }: { t: JourneyRow }) {
   if (t.status === 'not_needed' && t.notNeeded) {
     return (
       <p className="m-0 text-[13px] text-ink-muted">
@@ -87,15 +99,26 @@ function Times({ t }: { t: JourneyTask }) {
   );
 }
 
-export function JourneyView({ tasks, actions }: { tasks: JourneyTask[]; actions: Partial<Record<JourneyTaskKey, React.ReactNode>> }) {
+export function JourneyView({
+  tasks,
+  actions,
+  heading = 'Purchase journey',
+  numbered = true,
+}: {
+  tasks: JourneyRow[];
+  actions: Partial<Record<string, React.ReactNode>>;
+  heading?: string;
+  /** "1. Payment call"; off when the titles carry their own number ("Session 1"). */
+  numbered?: boolean;
+}) {
   return (
     <section aria-labelledby="journey-title" className="mb-6">
       <h3 id="journey-title" className="mb-3 text-[16px] font-semibold text-teal">
-        Purchase journey
+        {heading}
       </h3>
       <ol className="m-0 grid list-none gap-0 p-0">
         {tasks.map((t, i) => {
-          const upcoming = t.status === 'upcoming';
+          const upcoming = t.status === 'upcoming' || t.status === 'locked';
           const action = actions[t.key];
           return (
             <li key={t.key} className="relative flex gap-3 pb-5 last:pb-0">
@@ -105,7 +128,8 @@ export function JourneyView({ tasks, actions }: { tasks: JourneyTask[]; actions:
               <div className={cn('min-w-0 flex-1', (upcoming || t.status === 'before_system') && !action && 'opacity-55')}>
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <p className={cn('m-0 font-semibold text-ink', t.status === 'not_needed' && 'text-ink-muted line-through')}>
-                    {i + 1}. {t.title}
+                    {numbered ? `${i + 1}. ` : ''}
+                    {t.title}
                   </p>
                   <span className={cn('text-[12px] font-semibold', t.status === 'open' ? 'text-teal' : 'text-ink-muted')}>
                     {JOURNEY_STATUS_LABELS[t.status]}
