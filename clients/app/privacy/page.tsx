@@ -73,6 +73,7 @@ export default function PrivacyPage() {
           <li>
             <strong>Your counsellor and our senior care team</strong> can see your answers and report.
           </li>
+          <li>Session notes written by your counsellor are kept private and seen only by the counsellors working with you.</li>
           <li>
             <strong>Our coordinators</strong> can see your contact details, payment status and any safety alert, so
             they can arrange your consultation and reach you when needed. They cannot see your answers.
