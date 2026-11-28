@@ -632,7 +632,7 @@ results with you"). The client never sees a report in the app.
 
 ### Package sessions (CRM sessions, owner 2026-11-28; STAGING only, branch `step-crm-sessions`)
 
-Built step by step: 1 sessions and booking (done) · 2 CRM calls (done) · 3 counsellor and session notes · 4 CRM
+Built step by step: 1 sessions and booking (done) · 2 CRM calls (done) · 3 counsellor and session notes (done) · 4 CRM
 dashboard and end-to-end checks. **Counsellor availability is not changed**: sessions use the same slots as report presentations.
 
 - **Step 1** — migrations `20261128000000_package_sessions.sql` then `20261128000001_package_sessions_keep_fix.sql`;
@@ -642,7 +642,7 @@ dashboard and end-to-end checks. **Counsellor availability is not changed**: ses
 - `package_sessions` (Package purchase, session number, counsellor, date and slot, Booked / Done, booked by / at;
   unique per package and number, unique per counsellor slot; never deleted) and `package_session_moves` (every
   reschedule: from, to, who, when; never changed). RLS: super admins all, a CRM their own clients' packages
-  (`crm_package_ids()`); coordinators none; counsellors in step 3.
+  (`crm_package_ids()`); coordinators none; counsellors through `my_sessions()` only (step 3).
 - **A session slot is booked for everyone**: `availability_booked()` reads presentations and sessions, so the
   availability screen, Book presentation and Mark off / Undo all see it. Same per-counsellor-day lock as presentations.
 - **Rules, all in the database** (`package_session_book()`, `package_session_move()`; the reasons come from
@@ -712,6 +712,30 @@ allowed values (standing permission): `calls.kind` + the CRM kinds, `calls.outco
   Reminder call made for later says from when it is in My tasks); every call with its attempts is nested under its
   session in the Package journey (`PackageCall`, `openPackageCall()` in `admin/lib/sessions.ts`; tests
   `admin/test/crm-calls.test.ts`).
+
+**Step 3 — My sessions, Session done and session notes** (migration `20261129000000_session_notes.sql`; checks
+`docs/tasks/41-session-notes-verify.sql`; behaviour test `supabase/staging/staging-test-session-notes.sql`, rolled
+back). New table and functions only; no allowed-values list touched.
+
+- **My sessions** (`/sessions`, menu for counsellors and super admins): a counsellor's own package sessions, super
+  admins all with a counsellor filter. Upcoming and Past: time, client (links to the client's page), "Session N of 8".
+  Read through `my_sessions()` (checks the signed-in user; counsellors have no read rule on `package_sessions`).
+- **Session done** (`package_session_mark_done(session, notes, by)`; `SessionDoneButton`): the session's counsellor
+  from the start of the session, super admins at any time, once. ONE required notes box, "Session notes", hint "What
+  was discussed, homework, plan for next time" (1–10,000 characters; `checkSessionNotes()`). It saves the notes and
+  marks the session done in one step; the Reminder call closes and the next CRM call is made (step 2 triggers).
+- **Session notes** (`session_notes`, one row per session, with the session number, date and counsellor's name as they
+  were; never changed or removed, also not by the writer). **Who reads them, in the database:** super admins and the
+  counsellors who have access to that client (`counsellor_client_ids()`: a presentation or a session booked with them,
+  or Move clients), plus a RESTRICTIVE rule "report roles only" (`can_view_reports()`). **Never CRM, coordinators or
+  the client**: the notes are in their own table so a CRM, who reads the sessions, cannot reach them. Always read with
+  the staff member's own session (`sessionNotesOf()`), never with the service role.
+- Shown in date order with session number and counsellor (`SessionNotesList`): on the client's page (`/clients/<id>`,
+  report roles, only when there are notes) and under every row of My sessions ("Session notes of this client (n)"), so
+  the counsellor of the next session reads the earlier ones.
+- After the last session is done: no call is made, Book session says "All 8 sessions are completed.", and the CRM
+  panel shows "All 8 sessions completed".
+- Not built: editing notes after saving, a "sessions not marked done" list for admins.
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
@@ -1079,6 +1103,6 @@ existing migrations, `.env*` files.
   (`D:\Tech\Meda\backups\prod-2026-11-25-1209`); no checks on production (owner's decision). CRM staff: Anushka. From
   then on the owner runs production SQL again.
 - **In progress on STAGING: CRM sessions** (owner, 2026-11-28; branch `step-crm-sessions`, nothing on production).
-  Steps 1 (sessions and booking) and 2 (CRM calls) done on staging 2026-11-28; steps 3–4 (counsellor and session notes,
-  CRM dashboard and end-to-end checks) follow, one at a time. Files to paste later: `docs/deploy/production-log.md`.
+  Steps 1 (sessions and booking), 2 (CRM calls) and 3 (My sessions, Session done, session notes) done on staging
+  2026-11-29; step 4 (CRM dashboard and end-to-end checks) follows. Files to paste later: `docs/deploy/production-log.md`.
 - Next: Task 07 — polish.
