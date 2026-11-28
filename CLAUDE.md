@@ -632,8 +632,8 @@ results with you"). The client never sees a report in the app.
 
 ### Package sessions (CRM sessions, owner 2026-11-28; STAGING only, branch `step-crm-sessions`)
 
-Built step by step: 1 sessions and booking (done) · 2 CRM calls (done) · 3 counsellor and session notes (done) · 4 CRM
-dashboard and end-to-end checks. **Counsellor availability is not changed**: sessions use the same slots as report presentations.
+Built step by step, all four done on staging (2026-11-29): 1 sessions and booking · 2 CRM calls · 3 counsellor and
+session notes · 4 CRM dashboard and end-to-end checks. **Counsellor availability is not changed**: sessions use the same slots as report presentations.
 
 - **Step 1** — migrations `20261128000000_package_sessions.sql` then `20261128000001_package_sessions_keep_fix.sql`;
   checks `docs/tasks/39-package-sessions-verify.sql`; behaviour test `supabase/staging/staging-test-package-sessions.sql`
@@ -735,7 +735,25 @@ back). New table and functions only; no allowed-values list touched.
   the counsellor of the next session reads the earlier ones.
 - After the last session is done: no call is made, Book session says "All 8 sessions are completed.", and the CRM
   panel shows "All 8 sessions completed".
-- Not built: editing notes after saving, a "sessions not marked done" list for admins.
+- Not built: a "sessions not marked done" list for admins. Notes stay non-editable (owner, 2026-11-29).
+- Public Privacy page (`clients/app/privacy/page.tsx`, "Who can see it"; owner's words, 2026-11-29): "Session notes
+  written by your counsellor are kept private and seen only by the counsellors working with you." The only change in
+  the client app in this phase.
+
+**Step 4 — CRM dashboard and end-to-end checks** (migration `20261129100000_crm_dashboard.sql`; checks
+`docs/tasks/42-crm-dashboard-verify.sql`; end-to-end test `supabase/staging/staging-e2e-crm-sessions.sql`, rolled back).
+One new function; nothing existing changed.
+
+- **CRM dashboard** (`/crm`): each row also shows **Sessions** ("3/8"), **Next session** ("Session 2 · Thu, 3 Dec 2026,
+  10:00–10:30 am" · "Not booked" · "All completed") and **Open call** (its name with Due / Late; a Reminder call made
+  for later says from when it shows), next to Next milestone / "Fully paid". Read from `crm_package_progress()` (checks
+  the signed-in user; sessions and CRM calls only) and joined to `crm_packages()` in `listCrmPackages()`.
+- **End-to-end test**: one whole journey per starting amount (₹10,000 · ₹20,000 · ₹30,000 · ₹31,500, and one client
+  who pays more early), each checked against the exact sequence of calls from Welcome to the Reminder call of
+  Session 8; then, through the real booking functions: the gap (Saturday → Monday refused, Thursday allowed), the
+  same-week reschedule (the Reminder call moves), the Reminder times (Tue 10:00 am → Mon 4–6 pm; Tue 2:00 pm → Tue by
+  11:00 am; Sunday → Sat 4–6 pm), a Sunday with and without custom slots, the dashboard values, and that a CRM reads no
+  session notes, reports, answers or client records.
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
@@ -1102,7 +1120,8 @@ existing migrations, `.env*` files.
   on production, run by Claude with the owner's permission for that go-live only, after a backup
   (`D:\Tech\Meda\backups\prod-2026-11-25-1209`); no checks on production (owner's decision). CRM staff: Anushka. From
   then on the owner runs production SQL again.
-- **In progress on STAGING: CRM sessions** (owner, 2026-11-28; branch `step-crm-sessions`, nothing on production).
-  Steps 1 (sessions and booking), 2 (CRM calls) and 3 (My sessions, Session done, session notes) done on staging
-  2026-11-29; step 4 (CRM dashboard and end-to-end checks) follows. Files to paste later: `docs/deploy/production-log.md`.
+- **Built on STAGING, waiting for the owner's go-live: CRM sessions** (owner, 2026-11-28; branch `step-crm-sessions`,
+  nothing on production, not merged). All four steps done on staging 2026-11-29: sessions and booking · CRM calls ·
+  My sessions, Session done and session notes · CRM dashboard and end-to-end checks. Six files to paste later, in
+  order: `docs/deploy/production-log.md`.
 - Next: Task 07 — polish.

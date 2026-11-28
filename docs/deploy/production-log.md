@@ -77,8 +77,8 @@ token table).
 
 ## To paste later, in order
 
-**CRM sessions (owner, 2026-11-28; branch `step-crm-sessions`).** On staging only. Paste nothing until the whole phase
-(steps 1–4) is tested; the list grows with each step.
+**CRM sessions (owner, 2026-11-28; branch `step-crm-sessions`).** On staging only. Paste the six files below in
+this order, in one sitting, when the owner decides to go live with the whole phase.
 
 | # | File | On staging since | Checks |
 |---|---|---|---|
@@ -87,6 +87,11 @@ token table).
 | 3 | `20261128100000_crm_calls.sql` (step 2: CRM calls on the Package purchase: Welcome, Reminder, Session booking, Instalment; they follow the sessions by triggers. WIDER allowed values, standing permission: `calls.kind` + `welcome`, `reminder_<n>`, `session_booking_<n>`, `instalment_<n>`; `calls.outcome` + `session_booked`, `session_done`; `call_logs.choice` + `confirmed`; `call_logs.event` + `session_booked`, `session_done`, `session_rescheduled`. New column `calls.session_no`; one new read rule `calls_select_crm` (no rule dropped); new bodies for `call_mark()`, `calls_before_system_trigger()`, `calls_sync()`; removes nothing). **When it runs, every package that has already started gets its Welcome call, due 2 working hours later, for its CRM.** | 2026-11-28 | (after row 4) |
 | 4 | `20261128100001_reminder_due_now.sql` (step 2 fix: a Reminder call for a session booked after its normal reminder time is due by the session's start, not at the moment of booking; new body for one function only; removes nothing). **Paste right after row 3.** | 2026-11-28 | `docs/tasks/40-crm-calls-verify.sql` (15 rows); then 23 again |
 | 5 | `20261129000000_session_notes.sql` (step 3: My sessions, Session done and session notes. New table `session_notes` (one row per session; read only by the client's counsellors and super admins, with a RESTRICTIVE "report roles only" rule on top; never CRM, coordinators or the client; never changed or removed), `package_session_mark_done()` (notes required), `my_sessions()`; no existing table, rule or function changed; no allowed-values list touched; removes nothing) | 2026-11-29 | `docs/tasks/41-session-notes-verify.sql` (8 rows) |
+| 6 | `20261129100000_crm_dashboard.sql` (step 4: the CRM dashboard's sessions done, next session and open call. One new function `crm_package_progress()`; no table, rule or existing function changed; removes nothing) | 2026-11-29 | `docs/tasks/42-crm-dashboard-verify.sql` (3 rows) |
+
+All four steps are built and tested on staging (2026-11-29). End-to-end test on staging:
+`supabase/staging/staging-e2e-crm-sessions.sql` (rolled back; 25 rows true). Deploy the admin app (and the client app,
+for the one Privacy page line) from the same branch when these six files are pasted.
 
 (Rows 46–47 went live on 2026-11-25, 12:10 pm IST.)
 
