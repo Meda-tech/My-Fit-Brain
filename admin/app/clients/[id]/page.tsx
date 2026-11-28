@@ -1,5 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
-import { UserPlus, User } from 'lucide-react';
+import { NotebookPen, UserPlus, User } from 'lucide-react';
 import { requireStaff } from '../../../lib/auth';
 import { CRM_HOME, isCrm } from '../../../lib/roles';
 import { AdminShell } from '../../../components/AdminShell';
@@ -15,6 +15,9 @@ import { formatAmount } from '../../../components/payments/amount';
 import { canViewPayments } from '../../../lib/services/payments';
 import { payableQuestionnaires } from '../../../lib/services/offline-payments';
 import { ASSESSMENT_PRICE_PAISE, indiaToday } from '../../../lib/offline-payments';
+import { canViewSessions, sessionNotesOf } from '../../../lib/services/sessions';
+import { SessionNotesList } from '../../../components/sessions/SessionNotesList';
+import type { SessionNote } from '../../../lib/sessions';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,10 +47,16 @@ export default async function ClientDetailPage({ params }: ClientDetailPageProps
   }
 
   const isLinked = !!client.auth_user_id;
-  const attempts = await listClientAttempts(client.id);
   // Offline payments: super admins and coordinators only.
   const canRecordPayment = canViewPayments(profile.role);
-  const payable = canRecordPayment ? await payableQuestionnaires() : [];
+  // Session notes: this client's counsellors and super admins only (the database returns none to anyone else).
+  const showSessionNotes = canViewSessions(profile.role);
+  const [attempts, payable, notesByClient] = await Promise.all([
+    listClientAttempts(client.id),
+    canRecordPayment ? payableQuestionnaires() : Promise.resolve([]),
+    showSessionNotes ? sessionNotesOf([client.id]) : Promise.resolve(new Map<string, SessionNote[]>()),
+  ]);
+  const sessionNotes = notesByClient.get(client.id) ?? [];
 
   return (
     <AdminShell fullName={profile.full_name} role={profile.role}>
@@ -129,6 +138,18 @@ export default async function ClientDetailPage({ params }: ClientDetailPageProps
         </Card>
 
         <AttemptsList attempts={attempts} />
+
+        {/* Session notes (package sessions): only when there are any this staff member may read. */}
+        {showSessionNotes && sessionNotes.length > 0 && (
+          <Card className="mt-6 p-5 sm:p-6">
+            <h2 className="mb-1 flex items-center gap-2 text-[20px] font-semibold text-teal">
+              <NotebookPen size={18} strokeWidth={2} aria-hidden />
+              <span>Session notes ({sessionNotes.length})</span>
+            </h2>
+            <p className="mb-4 text-[14px] text-ink-muted">Written by the counsellor when a session is marked done. Only this client&apos;s counsellors and admins see them.</p>
+            <SessionNotesList notes={sessionNotes} />
+          </Card>
+        )}
     </AdminShell>
   );
 }

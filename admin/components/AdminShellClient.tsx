@@ -9,6 +9,7 @@ import {
   ClipboardList,
   BookOpen,
   ShieldCheck,
+  CalendarCheck,
   CalendarClock,
   Settings,
   Presentation,
@@ -116,6 +117,8 @@ export function AdminShellClient({
     { href: '/assessments', label: 'Assessments', icon: ClipboardList },
     // My presentations: counsellors (their own) and super admins (all).
     ...(role === 'counsellor' || isSuperAdmin ? [{ href: '/presentations', label: 'My presentations', icon: Presentation }] : []),
+    // My sessions: the package sessions of a counsellor (their own) and super admins (all).
+    ...(role === 'counsellor' || isSuperAdmin ? [{ href: '/sessions', label: 'My sessions', icon: CalendarCheck }] : []),
     // Questionnaires: super admins and counsellors; coordinators have no access (owner, 2026-11-20).
     ...(role === 'coordinator' ? [] : [{ href: '/questionnaires', label: 'Questionnaires', icon: BookOpen }]),
     // Purchases and payments: super admins and coordinators only (RLS: purchases_select, can_view_payments()).

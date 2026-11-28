@@ -191,3 +191,43 @@ describe('sessionDays', () => {
     expect(days[2]).toMatchObject({ reason: null, counsellors: [] });
   });
 });
+
+// --- My sessions and session notes (CRM sessions step 3) ---
+import { SESSION_NOTES_HINT, SESSION_NOTES_MAX, checkSessionNotes, sessionStartsAt, sortNotes, type SessionNote } from '../lib/sessions';
+
+describe('session notes', () => {
+  it('the notes are required: empty or only spaces is refused; the text is trimmed', () => {
+    expect(checkSessionNotes('')).toEqual({ ok: false, error: 'Write the session notes.' });
+    expect(checkSessionNotes('   \n ')).toEqual({ ok: false, error: 'Write the session notes.' });
+    expect(checkSessionNotes(undefined)).toEqual({ ok: false, error: 'Write the session notes.' });
+    expect(checkSessionNotes('  Talked about sleep.  ')).toEqual({ ok: true, notes: 'Talked about sleep.' });
+  });
+
+  it('at most 10,000 characters (the same limit as the database)', () => {
+    expect(SESSION_NOTES_MAX).toBe(10000);
+    expect(checkSessionNotes('a'.repeat(10000)).ok).toBe(true);
+    expect(checkSessionNotes('a'.repeat(10001))).toEqual({ ok: false, error: 'The session notes are too long (10,000 characters at most).' });
+  });
+
+  it('the hint in the notes box', () => {
+    expect(SESSION_NOTES_HINT).toBe('What was discussed, homework, plan for next time');
+  });
+
+  it('notes are listed in date order, then by session number', () => {
+    const note = (no: number, date: string): SessionNote => ({
+      session_id: `s${no}`,
+      client_id: 'c',
+      session_no: no,
+      session_date: date,
+      counsellor_name: 'Test Counsellor',
+      notes: `Notes ${no}`,
+      written_at: `${date}T12:00:00+05:30`,
+      written_by_name: 'Test Counsellor',
+    });
+    expect(sortNotes([note(3, '2026-12-10'), note(1, '2026-11-21'), note(2, '2026-12-03')]).map((n) => n.session_no)).toEqual([1, 2, 3]);
+  });
+
+  it('a session starts at its slot, India time (Session done is possible from then)', () => {
+    expect(sessionStartsAt({ on_date: '2026-12-03', start_time: '10:00:00' }).toISOString()).toBe('2026-12-03T04:30:00.000Z');
+  });
+});

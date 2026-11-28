@@ -296,3 +296,62 @@ export function buildPackageJourney(input: PackageJourneyInput, now: Date): Sess
 
 export const SESSION_BOOK_FAILED = 'The session could not be booked. Please try again.';
 export const SESSION_MOVE_FAILED = 'The session could not be moved. Please try again.';
+
+// --- My sessions and session notes (CRM sessions step 3) ----------------------------------------------------------
+
+/** A session as "My sessions" lists it (my_sessions()): a counsellor's own, or any for a super admin. */
+export interface MySessionRow {
+  id: string;
+  package_purchase_id: string;
+  session_no: number;
+  /** How many sessions the package has (8). */
+  sessions: number;
+  counsellor_id: string;
+  counsellor_name: string | null;
+  on_date: string;
+  start_time: string;
+  end_time: string;
+  status: 'booked' | 'done';
+  done_at: string | null;
+  done_by_name: string | null;
+  client_id: string | null;
+  client_name: string | null;
+  phone: string;
+}
+
+/**
+ * The notes of one session, written when it was marked done. Read only by the counsellors who have access to that
+ * client and by super admins (the database decides); never by CRM, coordinators or the client.
+ */
+export interface SessionNote {
+  session_id: string;
+  client_id: string | null;
+  session_no: number;
+  session_date: string;
+  counsellor_name: string | null;
+  notes: string;
+  written_at: string;
+  written_by_name: string | null;
+}
+
+export const SESSION_NOTES_MAX = 10000;
+export const SESSION_NOTES_HINT = 'What was discussed, homework, plan for next time';
+export const SESSION_NOTES_REQUIRED = 'Write the session notes.';
+
+/** The session's start as an instant (India time). */
+export function sessionStartsAt(s: Pick<MySessionRow, 'on_date' | 'start_time'>): Date {
+  return new Date(slotAt(s.on_date, s.start_time));
+}
+
+/** Notes in date order (then session number), as every list shows them. */
+export function sortNotes(notes: SessionNote[]): SessionNote[] {
+  return [...notes].sort((a, b) => a.session_date.localeCompare(b.session_date) || a.session_no - b.session_no);
+}
+
+/** Checks the notes typed in "Session done" (the database checks again). */
+export function checkSessionNotes(raw: unknown): { ok: true; notes: string } | { ok: false; error: string } {
+  const notes = typeof raw === 'string' ? raw.trim() : '';
+  if (notes.length === 0) return { ok: false, error: SESSION_NOTES_REQUIRED };
+  if (notes.length > SESSION_NOTES_MAX) return { ok: false, error: `The session notes are too long (${SESSION_NOTES_MAX.toLocaleString('en-IN')} characters at most).` };
+  return { ok: true, notes };
+}

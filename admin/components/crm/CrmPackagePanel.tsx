@@ -1,4 +1,4 @@
-import { Check, Phone } from 'lucide-react';
+import { Check, CheckCircle2, Phone } from 'lucide-react';
 import { SidePanel } from '../purchases/SidePanel';
 import { JourneyView } from '../purchases/JourneyView';
 import { PackagePaymentDialog } from '../packages/PackagePaymentDialog';
@@ -55,6 +55,8 @@ export function CrmPackagePanel({
     now
   );
   const toCall = openPackageCall(calls, now);
+  // After the last session: nothing more to book, no more calls.
+  const allDone = tasks.length > 0 && tasks.every((t) => t.status === 'done');
   // The one main button: Book session when the next session can be booked, else Add package payment.
   const bookable = tasks.some((t) => t.canBook);
   const actions: Record<string, React.ReactNode> = {};
@@ -112,6 +114,13 @@ export function CrmPackagePanel({
         <div className="mb-6">
           <PackagePaymentDialog purchaseId={pkg.parent_purchase_id} clientLabel={clientLabel} variant={bookable ? 'secondary' : 'primary'} />
         </div>
+      )}
+
+      {allDone && (
+        <p className="m-0 mb-6 flex items-center gap-2 rounded-card border border-sand bg-mist p-3 text-[15px] font-semibold text-teal">
+          <CheckCircle2 size={18} strokeWidth={2} aria-hidden />
+          All {tasks.length} sessions completed
+        </p>
       )}
 
       {toCall && (
