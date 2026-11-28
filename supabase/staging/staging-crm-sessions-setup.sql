@@ -1,11 +1,11 @@
 -- STAGING ONLY. Five fake clients with a STARTED package, for testing package sessions (CRM sessions, step 1 of
 -- 2026-11-28). All five belong to the CRM login crm@example.com (when it exists and is active).
---   Anu Test   +91 99999 00081 · paid ₹10,000 · nothing booked       → Session 1 can be booked, Sessions 2–8 locked
---   Bela Test  +91 99999 00082 · paid ₹20,000 · nothing booked       → Sessions 1–2 unlocked
---   Charu Test +91 99999 00083 · paid ₹30,000 · nothing booked       → Sessions 1–3 unlocked
---   Diya Test  +91 99999 00084 · paid ₹31,500 · Session 1 done on the last Saturday
+--   Anu Test   +91 99999 00801 · paid ₹10,000 · nothing booked       → Session 1 can be booked, Sessions 2–8 locked
+--   Bela Test  +91 99999 00802 · paid ₹20,000 · nothing booked       → Sessions 1–2 unlocked
+--   Charu Test +91 99999 00803 · paid ₹30,000 · nothing booked       → Sessions 1–3 unlocked
+--   Diya Test  +91 99999 00804 · paid ₹31,500 · Session 1 done on the last Saturday
 --                                                                    → Session 2: 4 days after Saturday, so from Thursday
---   Esha Test  +91 99999 00085 · paid ₹10,000 · Session 1 done on the last Tuesday
+--   Esha Test  +91 99999 00805 · paid ₹10,000 · Session 1 done on the last Tuesday
 --                                                                    → Session 2 locked: ₹5,000 needed
 -- Each: a paid IA (manual payment with a fake proof link), assessment completed, presentation booked and marked done,
 -- then one manual package payment. ADDS ROWS ONLY, keeps them (not rolled back); running it again changes nothing.
@@ -30,7 +30,8 @@ DECLARE
   v_crm uuid := (SELECT id FROM public.profiles WHERE email = 'crm@example.com' AND role = 'crm' AND is_active);
   v_client uuid := ('5eed0000-0000-4000-8000-00000008c00' || p_n)::uuid;
   v_pay uuid := ('5eed0000-0000-4000-8000-00000008a00' || p_n)::uuid;
-  v_phone text := '+91999990008' || p_n;
+  -- 008nn: no behaviour test uses these numbers (the tests make their own fake clients on 0004n … 0011n and 005nn).
+  v_phone text := '+91999990080' || p_n;
   v_ref text := 'offline_' || v_pay;
   v_today date := (now() AT TIME ZONE 'Asia/Kolkata')::date;
   v_purchase uuid;
@@ -95,4 +96,4 @@ SELECT c.full_name, c.phone, (SELECT p.email FROM public.profiles p WHERE p.id =
 FROM public.clients c
 JOIN public.purchases k ON k.client_id = c.id AND k.kind = 'package'
 CROSS JOIN LATERAL public.package_session_blocked(k.id) b
-WHERE c.phone IN ('+919999900081', '+919999900082', '+919999900083', '+919999900084', '+919999900085') ORDER BY c.phone;
+WHERE c.phone IN ('+919999900801', '+919999900802', '+919999900803', '+919999900804', '+919999900805') ORDER BY c.phone;

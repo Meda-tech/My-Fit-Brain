@@ -1,9 +1,10 @@
 -- Checks for the calls after supabase/migrations/20261120130000_calls_go_live.sql and 20261121000000_calls_cleanup.sql (replaces
 -- docs/tasks/22-calls-verify.sql from now on). SELECT only, changes nothing. Every row: ok = true.
 
-select 'calls and call_logs exist, RLS on, one read rule each and no write rule' as check,
+select 'calls and call_logs exist, RLS on, read rules only (one each; since 20261128100000 also the CRM''s own read rule on calls), no write rule' as check,
   (select count(*) = 2 from pg_tables where schemaname = 'public' and rowsecurity and tablename in ('calls', 'call_logs'))
-  and (select count(*) = 2 and bool_and(cmd = 'SELECT') from pg_policies where schemaname = 'public' and tablename in ('calls', 'call_logs')) as ok
+  and (select count(*) in (2, 3) and bool_and(cmd = 'SELECT') and count(*) filter (where policyname not in ('calls_select', 'call_logs_select', 'calls_select_crm')) = 0
+       from pg_policies where schemaname = 'public' and tablename in ('calls', 'call_logs')) as ok
 union all
 select 'go-live is set once (call_settings, RLS on)',
   (select count(*) = 1 from public.call_settings)

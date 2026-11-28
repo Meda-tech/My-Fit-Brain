@@ -256,12 +256,14 @@ SELECT 'CRM: reads the four package payments of that package (with proof links),
   (SELECT count(*) = 4 AND bool_and(proof_url IS NOT NULL) FROM public.package_payments WHERE purchase_id = (SELECT p1 FROM p))
   AND NOT EXISTS (SELECT 1 FROM public.package_payments WHERE purchase_id = (SELECT p4 FROM p))
   AND (SELECT bool_and(package_purchase_id IN (SELECT id FROM public.crm_packages())) FROM public.package_payments);
-SELECT 'CRM: no clients, assessments, answers, results, client details, conclusions, safety alerts, questionnaire versions, purchases, assessment payments, calls or package settings',
+SELECT 'CRM: no clients, assessments, answers, results, client details, conclusions, safety alerts, questionnaire versions, purchases, assessment payments, coordinators'' calls or package settings (only the CRM calls of their own packages, since 20261128100000)',
   (SELECT count(*) = 0 FROM public.clients) AND (SELECT count(*) = 0 FROM public.attempts) AND (SELECT count(*) = 0 FROM public.attempt_answers)
   AND (SELECT count(*) = 0 FROM public.attempt_results) AND (SELECT count(*) = 0 FROM public.attempt_details)
   AND (SELECT count(*) = 0 FROM public.attempt_conclusions) AND (SELECT count(*) = 0 FROM public.attempt_alerts)
   AND (SELECT count(*) = 0 FROM public.questionnaire_versions) AND (SELECT count(*) = 0 FROM public.purchases)
-  AND (SELECT count(*) = 0 FROM public.payments) AND (SELECT count(*) = 0 FROM public.calls) AND (SELECT count(*) = 0 FROM public.packages)
+  AND (SELECT count(*) = 0 FROM public.payments) AND (SELECT count(*) = 0 FROM public.packages)
+  AND (SELECT count(*) = 0 FROM public.calls x
+       WHERE NOT ((x.kind = 'welcome' OR x.kind ~ '^(reminder|session_booking|instalment)_') AND x.purchase_id IN (SELECT id FROM public.crm_packages())))
   AND (SELECT count(*) = 0 FROM public.presentation_bookings);
 RESET ROLE;
 
