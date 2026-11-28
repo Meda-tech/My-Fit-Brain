@@ -18,6 +18,7 @@ export async function sessionOptionsAction(packageId: string, sessionId: string 
 
 function refresh() {
   revalidatePath('/crm');
+  revalidatePath('/tasks');
   revalidatePath('/availability');
 }
 

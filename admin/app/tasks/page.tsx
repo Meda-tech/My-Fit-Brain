@@ -9,12 +9,14 @@ import { Card, cn } from '../../components/brand';
 import { PurchasePanel } from '../../components/purchases/PurchasePanel';
 import { CallDoneButton } from '../../components/calls/CallDoneButton';
 import { BookPresentationButton } from '../../components/booking/BookPresentationButton';
+import { BookSessionButton } from '../../components/sessions/BookSessionButton';
 import { PackagePaymentDialog } from '../../components/packages/PackagePaymentDialog';
 import { OfflinePaymentDialog } from '../../components/payments/OfflinePaymentDialog';
 import { TaskFilters } from '../../components/calls/TaskFilters';
 import { CALL_KIND_LABELS, TASK_SHOWS, dueLabel, isCallLate, isTaskShow, tasksHref, type TaskShow } from '../../lib/calls';
+import { isCrm } from '../../lib/roles';
 import { canViewPurchases, getPurchase, syncCalls } from '../../lib/services/purchases';
-import { listCoordinators, listTasks } from '../../lib/services/calls';
+import { listCallStaff, listCrmTasks, listTasks, type CrmTaskRow, type TaskRow } from '../../lib/services/calls';
 import { unmarkedPresentations, type PresentationRow } from '../../lib/services/presentations';
 import { PresentationDoneButton } from '../../components/presentations/PresentationDoneButton';
 import { presentationLabel } from '../../lib/booking';
@@ -30,40 +32,51 @@ const EMPTY: Record<TaskShow, string> = {
   unmarked: 'Every presentation whose time has passed is marked done.',
 };
 
-// My tasks: the open Payment and Assessment calls in ONE list by due time, soonest (late) first (owner,
-// 2026-11-20). Filters at the top: All · Late only · Upcoming, and the coordinator for super admins. A coordinator
-// sees the calls of their own clients; super admins see all. A row opens the same right-side panel as Purchases;
-// its button opens Mark as call done.
+type Row = { crm: false; t: TaskRow } | { crm: true; t: CrmTaskRow };
+
+// My tasks: the open calls in ONE list by due time, soonest (late) first (owner, 2026-11-20). Filters at the top:
+// All · Late only · Upcoming, and the staff member for super admins. A coordinator sees the calls of their own clients
+// (Payment, Assessment, Booking, Package, Pending payment); a CRM sees the CRM calls of their own clients (Welcome,
+// Reminder, Session booking, Instalment; CRM sessions step 2, 2026-11-28); super admins see all of them. A coordinator
+// row opens the same right-side panel as Purchases; a CRM row opens the package on the CRM page. The row's buttons:
+// what the call is for (Book presentation, Book session, Reschedule, Add payment) and Mark as call done.
 export default async function TasksPage({
   searchParams,
 }: {
   searchParams: Promise<{ coordinator?: string; show?: string; late?: string; open?: string }>;
 }) {
   const { profile } = await requireStaff();
-  if (!canViewPurchases(profile.role)) redirect('/dashboard');
+  const crm = isCrm(profile.role);
+  if (!canViewPurchases(profile.role) && !crm) redirect('/dashboard');
   const sp = await searchParams;
   const superAdmin = profile.role === 'super_admin';
-  const coordinatorId = superAdmin && sp.coordinator && UUID.test(sp.coordinator) ? sp.coordinator : '';
+  // One filter for super admins: a coordinator (their calls) or a CRM person (their CRM calls).
+  const staffId = superAdmin && sp.coordinator && UUID.test(sp.coordinator) ? sp.coordinator : '';
   const asked: TaskShow = isTaskShow(sp.show) ? sp.show : sp.late === '1' ? 'late' : 'all';
   const show: TaskShow = asked === 'unmarked' && !superAdmin ? 'all' : asked;
 
   // The 30-minute rule (Payment calls, package tries) runs after the page is sent, off the page's critical path:
   // a call that reaches its 30 minutes shows on the next load. Paid / completed / booked are instant (triggers).
-  after(syncCalls);
-  const [tasks, coordinators, open, unmarked] = await Promise.all([
-    listTasks({ coordinatorId }),
-    superAdmin ? listCoordinators() : Promise.resolve(null),
-    sp.open && UUID.test(sp.open) ? getPurchase(sp.open) : Promise.resolve(null),
+  // CRM calls need no sync: they follow the sessions at once (triggers).
+  if (!crm) after(syncCalls);
+  const [tasks, crmTasks, staff, open, unmarked] = await Promise.all([
+    crm ? Promise.resolve([] as TaskRow[]) : listTasks({ coordinatorId: staffId }),
+    crm || superAdmin ? listCrmTasks({ crmId: staffId }) : Promise.resolve([] as CrmTaskRow[]),
+    superAdmin ? listCallStaff() : Promise.resolve(null),
+    !crm && sp.open && UUID.test(sp.open) ? getPurchase(sp.open) : Promise.resolve(null),
     superAdmin ? unmarkedPresentations() : Promise.resolve([] as PresentationRow[]),
   ]);
 
   const now = new Date();
-  const inShow = (s: TaskShow) => (t: { due_at: string }) => s !== 'unmarked' && (s === 'all' || (s === 'late') === isCallLate(t.due_at, now));
+  const all: Row[] = [...tasks.map((t) => ({ crm: false as const, t })), ...crmTasks.map((t) => ({ crm: true as const, t }))].sort(
+    (a, b) => new Date(a.t.due_at).getTime() - new Date(b.t.due_at).getTime()
+  );
+  const inShow = (s: TaskShow) => (r: Row) => s !== 'unmarked' && (s === 'all' || (s === 'late') === isCallLate(r.t.due_at, now));
   const counts = {
-    ...(Object.fromEntries(TASK_SHOWS.map((s) => [s, tasks.filter(inShow(s)).length])) as Record<TaskShow, number>),
+    ...(Object.fromEntries(TASK_SHOWS.map((s) => [s, all.filter(inShow(s)).length])) as Record<TaskShow, number>),
     unmarked: unmarked.length,
   };
-  const rows = tasks.filter(inShow(show));
+  const rows = all.filter(inShow(show));
 
   return (
     <AdminShell fullName={profile.full_name} role={profile.role}>
@@ -72,7 +85,7 @@ export default async function TasksPage({
         description={superAdmin ? 'Every open call, soonest first.' : 'The calls to make for your clients, soonest first.'}
       />
 
-      <TaskFilters coordinators={coordinators} coordinatorId={coordinatorId} show={show} counts={counts} showUnmarked={superAdmin} />
+      <TaskFilters coordinators={staff} coordinatorId={staffId} show={show} counts={counts} showUnmarked={superAdmin} />
 
       {show === 'unmarked' ? (
         <UnmarkedList rows={unmarked} />
@@ -84,27 +97,37 @@ export default async function TasksPage({
       ) : (
         <Card className="overflow-hidden">
           <ul className="divide-y divide-sand">
-            {rows.map((t) => {
+            {rows.map((r) => {
+              const { t } = r;
               const late = isCallLate(t.due_at, now);
+              const client = t.client_name ?? t.phone;
               return (
                 <li
                   key={t.call_id}
                   className={cn(
                     'relative flex flex-col gap-3 p-4 hover:bg-cream sm:flex-row sm:items-center sm:gap-4 sm:px-5',
-                    open?.id === t.purchase_id && 'bg-mist'
+                    !r.crm && open?.id === r.t.purchase_id && 'bg-mist'
                   )}
                 >
                   <div className="min-w-0 flex-1">
                     <p className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-teal">{CALL_KIND_LABELS[t.kind]}</p>
-                    {/* The link covers the whole row; the button stays above it. */}
-                    <Link href={tasksHref(coordinatorId, show, t.purchase_id)} scroll={false} className="font-semibold text-ink after:absolute after:inset-0">
-                      {t.client_name ?? t.phone}
+                    {/* The link covers the whole row; the buttons stay above it. */}
+                    <Link
+                      href={r.crm ? `/crm?open=${r.t.package_id}` : tasksHref(staffId, show, r.t.purchase_id)}
+                      scroll={false}
+                      className="font-semibold text-ink after:absolute after:inset-0"
+                    >
+                      {client}
                     </Link>
                     {t.client_name && <span className="ml-2 font-mono text-[12px] text-ink-muted">{t.phone}</span>}
                     <p className="m-0 text-[14px] text-ink-soft">
-                      {t.test_name} · {t.context}
+                      {r.crm ? 'Package' : r.t.test_name} · {t.context}
                     </p>
-                    {superAdmin && <p className="m-0 text-[13px] text-ink-muted">Coordinator: {t.coordinator_name ?? 'None yet'}</p>}
+                    {superAdmin && (
+                      <p className="m-0 text-[13px] text-ink-muted">
+                        {r.crm ? `CRM: ${r.t.crm_name ?? 'Not assigned yet'}` : `Coordinator: ${r.t.coordinator_name ?? 'None yet'}`}
+                      </p>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
                     <p className={cn('m-0 text-[14px] sm:text-right', late ? 'font-semibold text-coral-deep' : 'text-ink-soft')}>
@@ -112,12 +135,7 @@ export default async function TasksPage({
                       <span className="whitespace-nowrap">{dueLabel(t.due_at, now)}</span>
                     </p>
                     <div className="relative z-10 flex flex-wrap justify-end gap-2">
-                      {t.can_book && <BookPresentationButton purchaseId={t.purchase_id} clientLabel={t.client_name ?? t.phone} testName={t.test_name} />}
-                      {t.kind === 'payment' && (
-                        <OfflinePaymentDialog purchase={{ id: t.purchase_id, testCode: t.test_code, testName: t.test_name }} staffName={profile.full_name} />
-                      )}
-                      {(t.kind === 'package' || t.kind === 'pending_payment') && <PackagePaymentDialog purchaseId={t.purchase_id} clientLabel={t.client_name ?? t.phone} />}
-                      <CallDoneButton callId={t.call_id} kind={t.kind} priorCalls={t.prior_calls} adminOnlyNotInterested={t.package_part_paid && !superAdmin} />
+                      {r.crm ? <CrmButtons t={r.t} client={client} /> : <CoordinatorButtons t={r.t} client={client} staffName={profile.full_name} superAdmin={superAdmin} />}
                     </div>
                   </div>
                 </li>
@@ -127,8 +145,34 @@ export default async function TasksPage({
         </Card>
       )}
 
-      {open && <PurchasePanel purchase={open} closeHref={tasksHref(coordinatorId, show)} now={now} canCancelBooking={superAdmin} />}
+      {open && <PurchasePanel purchase={open} closeHref={tasksHref(staffId, show)} now={now} canCancelBooking={superAdmin} />}
     </AdminShell>
+  );
+}
+
+function CoordinatorButtons({ t, client, staffName, superAdmin }: { t: TaskRow; client: string; staffName: string; superAdmin: boolean }) {
+  return (
+    <>
+      {t.can_book && <BookPresentationButton purchaseId={t.purchase_id} clientLabel={client} testName={t.test_name} />}
+      {t.kind === 'payment' && <OfflinePaymentDialog purchase={{ id: t.purchase_id, testCode: t.test_code, testName: t.test_name }} staffName={staffName} />}
+      {(t.kind === 'package' || t.kind === 'pending_payment') && <PackagePaymentDialog purchaseId={t.purchase_id} clientLabel={client} />}
+      <CallDoneButton callId={t.call_id} kind={t.kind} priorCalls={t.prior_calls} adminOnlyNotInterested={t.package_part_paid && !superAdmin} />
+    </>
+  );
+}
+
+// A CRM call's buttons: Book session inside the Welcome, Session booking and Instalment calls (once the session is paid
+// for), Add package payment inside the Instalment call, Reschedule inside the Reminder call.
+function CrmButtons({ t, client }: { t: CrmTaskRow; client: string }) {
+  return (
+    <>
+      {t.kind === 'instalment' && t.paid_paise < t.total_paise && <PackagePaymentDialog purchaseId={t.parent_purchase_id} clientLabel={client} />}
+      {t.kind !== 'reminder' && t.can_book && <BookSessionButton packageId={t.package_id} sessionNo={t.session_no} clientLabel={client} />}
+      {t.kind === 'reminder' && t.session_id && t.slot && (
+        <BookSessionButton packageId={t.package_id} sessionNo={t.session_no} clientLabel={client} reschedule={{ sessionId: t.session_id, current: t.slot }} />
+      )}
+      <CallDoneButton callId={t.call_id} kind={t.kind} priorCalls={t.prior_calls} />
+    </>
   );
 }
 

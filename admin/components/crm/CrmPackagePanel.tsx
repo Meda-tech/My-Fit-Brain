@@ -3,11 +3,13 @@ import { SidePanel } from '../purchases/SidePanel';
 import { JourneyView } from '../purchases/JourneyView';
 import { PackagePaymentDialog } from '../packages/PackagePaymentDialog';
 import { BookSessionButton } from '../sessions/BookSessionButton';
+import { CallDoneButton } from '../calls/CallDoneButton';
 import { formatAmount, formatDate, formatDateTime, paymentMethodLabel } from '../payments/format';
 import { cn } from '../brand';
 import { presentationLabel } from '../../lib/booking';
 import { milestoneLabel, type PackagePayment } from '../../lib/package';
-import { buildPackageJourney, type PackageSession } from '../../lib/sessions';
+import { buildPackageJourney, openPackageCall, type PackageCall, type PackageSession } from '../../lib/sessions';
+import { CALL_KIND_LABELS, dueLabel } from '../../lib/calls';
 import type { CrmPackageRow } from '../../lib/services/crm';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -24,12 +26,15 @@ const SUMMARY = 'flex min-h-11 cursor-pointer list-none items-center gap-2 font-
 // One package in a right-side panel (CRM page): the client's name and phone, package · paid so far · remaining, then
 // ONE package journey: Sessions 1–8 with Planned (the booked slot) and Actual (marked done), locked sessions with the
 // amount still needed, and under each session what happened in time order (booked, rescheduled, done, package
-// payments). "Book session" sits on the next session's row, "Reschedule" on a booked one. The milestones and the
-// package payments with their proof links are collapsed below. Nothing from the assessment is shown here.
+// payments, CRM calls and every call attempt). The call to make now (Welcome, Reminder, Session booking, Instalment)
+// sits in a box above the journey with its due time and Mark as call done. "Book session" sits on the next session's
+// row, "Reschedule" on a booked one. The milestones and the package payments with their proof links are collapsed
+// below. Nothing from the assessment is shown here.
 export function CrmPackagePanel({
   pkg,
   payments,
   sessions,
+  calls,
   closeHref,
   showCrm,
   now,
@@ -37,6 +42,7 @@ export function CrmPackagePanel({
   pkg: CrmPackageRow;
   payments: PackagePayment[];
   sessions: PackageSession[];
+  calls: PackageCall[];
   closeHref: string;
   /** Super admins: who the CRM person is. */
   showCrm: boolean;
@@ -45,9 +51,10 @@ export function CrmPackagePanel({
   const clientLabel = pkg.client_name ?? pkg.phone;
   const next = pkg.remaining_paise > 0 && pkg.next_paid_paise !== null ? { session: pkg.next_session, paid_paise: pkg.next_paid_paise } : null;
   const tasks = buildPackageJourney(
-    { sessionsTotal: pkg.sessions ?? 8, totalPaise: pkg.total_paise, paidPaise: pkg.paid_paise, milestones: pkg.milestones, sessions, payments },
+    { sessionsTotal: pkg.sessions ?? 8, totalPaise: pkg.total_paise, paidPaise: pkg.paid_paise, milestones: pkg.milestones, sessions, payments, calls },
     now
   );
+  const toCall = openPackageCall(calls, now);
   // The one main button: Book session when the next session can be booked, else Add package payment.
   const bookable = tasks.some((t) => t.canBook);
   const actions: Record<string, React.ReactNode> = {};
@@ -105,6 +112,21 @@ export function CrmPackagePanel({
         <div className="mb-6">
           <PackagePaymentDialog purchaseId={pkg.parent_purchase_id} clientLabel={clientLabel} variant={bookable ? 'secondary' : 'primary'} />
         </div>
+      )}
+
+      {toCall && (
+        <section aria-label="Call to make" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-card border border-sand bg-mist p-3">
+          <div className="min-w-0">
+            <p className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-teal">
+              {CALL_KIND_LABELS[toCall.call.kind]} · Session {toCall.call.session_no}
+            </p>
+            <p className={cn('m-0 text-[14px]', toCall.late ? 'font-semibold text-coral-deep' : 'text-ink')}>
+              {toCall.late ? 'Late · was due ' : toCall.shows ? 'Due ' : `In My tasks from ${dueLabel(toCall.call.created_at, now)} · due `}
+              {dueLabel(toCall.call.due_at, now)}
+            </p>
+          </div>
+          <CallDoneButton callId={toCall.call.id} kind={toCall.call.kind} priorCalls={toCall.priorCalls} />
+        </section>
       )}
 
       <JourneyView tasks={tasks} actions={actions} heading="Package journey" numbered={false} />

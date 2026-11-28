@@ -6,7 +6,7 @@ import { cn, inputClasses } from '../brand';
 import { TASK_SHOWS, TASK_SHOW_LABELS, tasksHref, type TaskShow } from '../../lib/calls';
 
 // My tasks filters, at the top: All · Late only · Upcoming (everyone), Presentations not marked done and the
-// coordinator (super admins only).
+// staff member (super admins only: coordinators and CRM people; a CRM person shows their CRM calls).
 export function TaskFilters({
   coordinators,
   coordinatorId,
@@ -14,7 +14,7 @@ export function TaskFilters({
   counts,
   showUnmarked = false,
 }: {
-  coordinators: { id: string; full_name: string }[] | null;
+  coordinators: { id: string; full_name: string; role?: 'coordinator' | 'crm' }[] | null;
   coordinatorId: string;
   show: TaskShow;
   counts: Record<TaskShow, number>;
@@ -46,16 +46,16 @@ export function TaskFilters({
       </nav>
       {coordinators && (
         <label className="block lg:w-72">
-          <span className="sr-only">Coordinator</span>
+          <span className="sr-only">Staff member</span>
           <select
             value={coordinatorId}
             onChange={(e) => router.push(tasksHref(e.target.value, show), { scroll: false })}
             className={inputClasses}
           >
-            <option value="">All coordinators</option>
+            <option value="">Everyone</option>
             {coordinators.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.full_name}
+                {c.role === 'crm' ? `CRM: ${c.full_name}` : c.full_name}
               </option>
             ))}
           </select>

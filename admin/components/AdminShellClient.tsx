@@ -102,11 +102,14 @@ export function AdminShellClient({
     };
   }, [mobileOpen]);
 
-  // CRM staff have one page: the packages of their own clients (owner, 2026-11-24). No clients, assessments or
-  // reports for them, in the menu, on the pages and in the database.
+  // CRM staff have two pages: My tasks (their CRM calls) and CRM (the packages of their own clients). No clients,
+  // assessments or reports for them, in the menu, on the pages and in the database.
   const isCrmRole = role === 'crm';
   const navItems = isCrmRole
-    ? [{ href: '/crm', label: 'CRM', icon: Package }]
+    ? [
+        { href: '/tasks', label: 'My tasks', icon: PhoneCall },
+        { href: '/crm', label: 'CRM', icon: Package },
+      ]
     : [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/clients', label: 'Clients', icon: Users },

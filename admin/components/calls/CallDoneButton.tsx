@@ -4,7 +4,6 @@ import { useCallback, useState } from 'react';
 import { AlertCircle, X } from 'lucide-react';
 import { Button, Card, Notice, cn, inputClasses, labelClasses } from '../brand';
 import {
-  CALL_CHOICES,
   CALL_CHOICE_LABELS,
   CALL_KIND_LABELS,
   CALL_NOTE_MAX,
@@ -13,6 +12,7 @@ import {
   CALLS_BEFORE_NOT_INTERESTED,
   NEEDS_EARLIER_CALL,
   PACKAGE_PAID_ADMIN_ONLY,
+  callChoices,
   followUpLimit,
   needsFollowUp,
   type CallChoice,
@@ -30,6 +30,8 @@ const OPTION =
 // with a follow-up within 2 working days, 3 on the Pending payment call; quick buttons In 2 hours (working hours) ·
 // Tomorrow (next working day, same time) · Pick date & time) · Not interested (after at least 2 calls; a reason). No
 // Done: a call closes only by itself when the client does the step. A note on every choice. The database checks again.
+// CRM calls (Welcome, Reminder, Session booking, Instalment; 2026-11-28): no Not interested; on a Reminder call Talked
+// to client closes the call (no follow-up).
 export function CallDoneButton({
   callId,
   kind,
@@ -71,7 +73,7 @@ export function CallDoneButton({
     e.preventDefault();
     if (!choice || blocked) return;
     // Quick check here; the server checks again.
-    if (needsFollowUp(choice) && !follow.ok) {
+    if (needsFollowUp(choice, kind) && !follow.ok) {
       setError(`Pick a follow-up date and time ${limit.text} (by ${follow.maxText}).`);
       return;
     }
@@ -82,7 +84,7 @@ export function CallDoneButton({
       choice,
       reason: reason || null,
       note,
-      followUp: needsFollowUp(choice) ? follow.value : null,
+      followUp: needsFollowUp(choice, kind) ? follow.value : null,
     });
     setSaving(false);
     if (!res.success) {
@@ -134,7 +136,7 @@ export function CallDoneButton({
                 <fieldset>
                   <legend className={labelClasses}>What happened?</legend>
                   <div className="grid gap-2">
-                    {CALL_CHOICES.map((c) => (
+                    {callChoices(kind).map((c) => (
                       <label key={c} className={cn(OPTION, 'border-sand')}>
                         <input
                           type="radio"
@@ -151,14 +153,28 @@ export function CallDoneButton({
                   </div>
                 </fieldset>
 
-                {choice && needsFollowUp(choice) && (
+                {choice === 'talked' && kind === 'reminder' && (
+                  <Notice variant="info" role="status">
+                    This closes the Reminder call. To change the time, use Reschedule first.
+                  </Notice>
+                )}
+
+                {choice && needsFollowUp(choice, kind) && (
                   // A new picker for each choice: the default is In 2 hours again (owner, 2026-11-23).
                   <FollowUpPicker
                     key={choice}
                     id={`follow-up-${callId}`}
                     hours={limit.hours}
                     limitText={limit.text}
-                    note={kind === 'pending_payment' ? 'The call stays open until the rest is paid.' : 'The call stays open until the client does the step.'}
+                    note={
+                      kind === 'pending_payment'
+                        ? 'The call stays open until the rest is paid.'
+                        : kind === 'reminder'
+                          ? 'The call stays open until you talk to the client or the session is done.'
+                          : kind === 'welcome' || kind === 'session_booking' || kind === 'instalment'
+                            ? 'The call stays open until the session is booked.'
+                            : 'The call stays open until the client does the step.'
+                    }
                     onChange={onFollow}
                   />
                 )}

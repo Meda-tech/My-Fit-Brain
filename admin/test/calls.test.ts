@@ -61,6 +61,11 @@ describe('calls', () => {
       booking: 'Booking call',
       package: 'Package call',
       pending_payment: 'Pending payment call',
+      // CRM calls (2026-11-28), see crm-calls.test.ts.
+      welcome: 'Welcome call',
+      reminder: 'Reminder call',
+      session_booking: 'Session booking call',
+      instalment: 'Instalment call',
     });
     // One set of choices for every call (owner, 2026-11-23); no Done, no Client agreed.
     expect(CALL_CHOICES.map((c) => CALL_CHOICE_LABELS[c])).toEqual(['Talked to client', 'Not picked / Call later', 'Not interested']);

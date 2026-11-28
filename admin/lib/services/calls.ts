@@ -2,8 +2,13 @@ import { createClient } from '../supabase/server';
 import { createAdminClient } from '../supabase/admin';
 import { requireStaff } from '../auth';
 import {
-  CALL_CHOICES,
   CALL_NOTE_MAX,
+  COORDINATOR_CALL_KINDS,
+  CRM_CALL_NOT_YOURS,
+  CRM_NO_NOT_INTERESTED,
+  callChoices,
+  callKind,
+  crmTaskContext,
   CALL_REASONS,
   assessmentContext,
   bookingContext,
@@ -17,7 +22,10 @@ import {
   type CallChoice,
   type CallKind,
   type CallReason,
+  type CrmCallKind,
 } from '../calls';
+import { presentationLabel } from '../booking';
+import { isCrm } from '../roles';
 import { canViewPurchases, nameLookup, packageAmounts, packageState, type RawPackagePayment } from './purchases';
 
 // Calls (step 2): My tasks and Mark as call done. Reads use the staff session (RLS: super admins all calls, a
@@ -83,7 +91,9 @@ export async function listTasks(opts: { coordinatorId?: string | null }): Promis
         'purchase_stages(stage, done_at), presentation_bookings(status, done_at, counsellor_id), ' +
         'package_payments!package_payments_purchase_id_fkey(id, amount_paise, paid_at, provider, method, status, refund_status, counted_at, after_handover, package_purchase_id, reference, proof_url, recorded_by_name, accounts_check, price_paise, advance_paise))'
     )
-    .eq('status', 'open');
+    .eq('status', 'open')
+    // The coordinators' calls only: CRM calls (on Package purchases) are listed by listCrmTasks().
+    .in('kind', [...COORDINATOR_CALL_KINDS]);
   if (profile.role === 'super_admin' && opts.coordinatorId) q = q.eq('purchases.coordinator_id', opts.coordinatorId);
   const { data, error } = await q.order('due_at').limit(500);
   if (error) {
@@ -163,6 +173,67 @@ export async function listTasks(opts: { coordinatorId?: string | null }): Promis
   });
 }
 
+/** An open CRM call as My tasks shows it (CRM sessions step 2): on a Package purchase, for the client's CRM. */
+export interface CrmTaskRow {
+  call_id: string;
+  kind: CrmCallKind;
+  session_no: number;
+  due_at: string;
+  /** The Package purchase (opens /crm) and its assessment purchase (package payments are added against it). */
+  package_id: string;
+  parent_purchase_id: string;
+  client_name: string | null;
+  phone: string;
+  crm_id: string | null;
+  crm_name: string | null;
+  prior_calls: number;
+  context: string;
+  paid_paise: number;
+  total_paise: number;
+  needed_paise: number;
+  /** Welcome, Session booking and Instalment calls: the next session can be booked now. */
+  can_book: boolean;
+  /** Reminder call: the booked session and its slot in words. */
+  session_id: string | null;
+  slot: string | null;
+}
+
+/**
+ * Open CRM calls that show now, soonest due first. Read with the signed-in staff member's own session: the database
+ * (crm_tasks()) returns a CRM only the calls of their own clients, a super admin all. Super admins may filter by CRM.
+ */
+export async function listCrmTasks(opts: { crmId?: string | null } = {}): Promise<CrmTaskRow[]> {
+  const { profile } = await requireStaff();
+  if (profile.role !== 'super_admin' && !isCrm(profile.role)) return [];
+  const db = await createClient();
+  const { data, error } = await db.rpc('crm_tasks');
+  if (error) {
+    // Before the migration 20261128100000 the function does not exist: no CRM tasks.
+    if (error.code === '42883' || error.code === 'PGRST202') return [];
+    throw new Error(`Could not read CRM tasks: ${error.message}`);
+  }
+  type Raw = Omit<CrmTaskRow, 'context' | 'slot' | 'kind'> & {
+    kind: string;
+    counsellor_name: string | null;
+    on_date: string | null;
+    start_time: string | null;
+    end_time: string | null;
+    last_done_at: string | null;
+  };
+  return ((data ?? []) as Raw[])
+    .filter((r) => !opts.crmId || r.crm_id === opts.crmId)
+    .map(({ counsellor_name, on_date, start_time, end_time, last_done_at, ...r }) => {
+      const kind = callKind(r.kind) as CrmCallKind;
+      const slot = on_date && start_time ? presentationLabel(on_date, start_time, end_time) : null;
+      return {
+        ...r,
+        kind,
+        slot,
+        context: crmTaskContext({ kind, session_no: r.session_no, paid_paise: r.paid_paise, total_paise: r.total_paise, needed_paise: r.needed_paise, slot, counsellor_name, last_done_at }),
+      };
+    });
+}
+
 /** Active coordinators, for the super admin's filter. */
 export async function listCoordinators(): Promise<{ id: string; full_name: string }[]> {
   const { profile } = await requireStaff();
@@ -173,6 +244,14 @@ export async function listCoordinators(): Promise<{ id: string; full_name: strin
     .eq('role', 'coordinator')
     .order('full_name');
   return (data ?? []) as { id: string; full_name: string }[];
+}
+
+/** Coordinators and CRM staff, for the super admin's filter in My tasks (whose calls). */
+export async function listCallStaff(): Promise<{ id: string; full_name: string; role: 'coordinator' | 'crm' }[]> {
+  const { profile } = await requireStaff();
+  if (profile.role !== 'super_admin') return [];
+  const { data } = await createAdminClient().from('profiles').select('id, full_name, role').in('role', ['coordinator', 'crm']).order('full_name');
+  return (data ?? []) as { id: string; full_name: string; role: 'coordinator' | 'crm' }[];
 }
 
 export interface MarkCallInput {
@@ -195,27 +274,35 @@ const DB_MESSAGES = [
   'At least 2 calls are needed first.',
   'Choose a reason.',
   'A package payment is already received. Only an admin can mark Not interested.',
+  CRM_NO_NOT_INTERESTED,
+  CRM_CALL_NOT_YOURS,
 ];
 
-/** Mark as call done. Coordinators only on their own clients' calls (RLS read first), super admins on all. */
+/**
+ * Mark as call done. Coordinators only on their own clients' calls, a CRM only on the CRM calls of their own clients
+ * (both: RLS read first), super admins on all.
+ */
 export async function markCall(input: MarkCallInput): Promise<{ success: boolean; error?: string }> {
   const { profile } = await requireStaff();
-  if (!canViewPurchases(profile.role)) return { success: false, error: 'Only coordinators and super admins can mark calls.' };
+  if (!canViewPurchases(profile.role) && !isCrm(profile.role)) return { success: false, error: 'Only coordinators, CRM and super admins can mark calls.' };
 
   const db = await createClient();
   const { data: call } = await db.from('calls').select('id, status, kind').eq('id', input.callId).maybeSingle();
   if (!call) return { success: false, error: 'This call was not found.' };
   if (call.status !== 'open') return { success: false, error: 'This call is already closed.' };
 
-  if (!(CALL_CHOICES as readonly string[]).includes(input.choice)) return { success: false, error: 'Choose what happened on the call.' };
+  const kind = callKind(call.kind as string);
+  const allowed = callChoices(kind) as readonly string[];
+  if (input.choice === 'not_interested' && !allowed.includes(input.choice)) return { success: false, error: CRM_NO_NOT_INTERESTED };
+  if (!allowed.includes(input.choice)) return { success: false, error: 'Choose what happened on the call.' };
   const choice = input.choice as CallChoice;
   const note = (input.note ?? '').trim();
   if (note.length > CALL_NOTE_MAX) return { success: false, error: 'The note is too long (2,000 characters at most).' };
 
   let followUp: Date | null = null;
-  if (needsFollowUp(choice)) {
+  if (needsFollowUp(choice, kind)) {
     followUp = input.followUp ? fromIstInput(input.followUp) : null;
-    if (!followUp) return { success: false, error: `Pick a follow-up date and time ${followUpLimit(call.kind as CallKind).text}.` };
+    if (!followUp) return { success: false, error: `Pick a follow-up date and time ${followUpLimit(kind).text}.` };
   }
   let reason: CallReason | null = null;
   if (choice === 'not_interested') {

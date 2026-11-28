@@ -3,13 +3,33 @@
 
 /** pending_payment (owner, 2026-11-25): after a package part payment below the start amount, ask the client when they
  * will pay the rest (migration 20261125000000_package_pending_payment_call.sql). */
-export type CallKind = 'payment' | 'assessment' | 'booking' | 'package' | 'pending_payment';
+export type CoordinatorCallKind = 'payment' | 'assessment' | 'booking' | 'package' | 'pending_payment';
+/**
+ * CRM calls (CRM sessions step 2, owner 2026-11-28; migration 20261128100000_crm_calls.sql), on a Package purchase:
+ * welcome (package started → book Session 1) · reminder (one per booked session) · session_booking (a session is done,
+ * the next one is paid) · instalment (a session is done, the next one is not paid yet).
+ */
+export type CrmCallKind = 'welcome' | 'reminder' | 'session_booking' | 'instalment';
+export type CallKind = CoordinatorCallKind | CrmCallKind;
+
+export const COORDINATOR_CALL_KINDS: readonly CoordinatorCallKind[] = ['payment', 'assessment', 'booking', 'package', 'pending_payment'];
+export const CRM_CALL_KINDS: readonly CrmCallKind[] = ['welcome', 'reminder', 'session_booking', 'instalment'];
+export function isCrmCallKind(kind: string): kind is CrmCallKind {
+  return (CRM_CALL_KINDS as readonly string[]).includes(kind);
+}
+/**
+ * The database keeps one call per purchase and kind, so a per-session CRM call carries its session in the stored kind
+ * ("reminder_3"). Every screen works with the plain kind: this strips the number.
+ */
+export function callKind(stored: string): CallKind {
+  return stored.replace(/_\d+$/, '') as CallKind;
+}
 /**
  * Mark as call done (owner, 2026-11-23, migration 20261123400000_call_choices.sql): talked · not_picked ·
  * not_interested. done, call_later and agreed ("Client agreed – will pay") are no longer choices; they stay in older
  * call history and are shown with their old words.
  */
-export type CallChoice = 'talked' | 'not_picked' | 'not_interested' | 'done' | 'call_later' | 'agreed';
+export type CallChoice = 'talked' | 'not_picked' | 'not_interested' | 'done' | 'call_later' | 'agreed' | 'confirmed';
 export type CallReason = 'too_costly' | 'not_now' | 'wrong_number' | 'other';
 export type CallEvent =
   | 'created'
@@ -27,7 +47,10 @@ export type CallEvent =
   | 'package_refund_needed'
   | 'not_needed'
   | 'package_part_paid'
-  | 'package_started';
+  | 'package_started'
+  | 'session_booked'
+  | 'session_done'
+  | 'session_rescheduled';
 export type CallOutcome =
   | 'done'
   | 'not_interested'
@@ -39,7 +62,9 @@ export type CallOutcome =
   | 'package_paid'
   | 'not_needed'
   | 'package_started'
-  | 'part_paid';
+  | 'part_paid'
+  | 'session_booked'
+  | 'session_done';
 
 export const CALL_KIND_LABELS: Record<CallKind, string> = {
   payment: 'Payment call',
@@ -47,6 +72,10 @@ export const CALL_KIND_LABELS: Record<CallKind, string> = {
   booking: 'Booking call',
   package: 'Package call',
   pending_payment: 'Pending payment call',
+  welcome: 'Welcome call',
+  reminder: 'Reminder call',
+  session_booking: 'Session booking call',
+  instalment: 'Instalment call',
 };
 
 /**
@@ -54,6 +83,11 @@ export const CALL_KIND_LABELS: Record<CallKind, string> = {
  * Done: a call closes only by itself when the client does the step, or with Not interested.
  */
 export const CALL_CHOICES: readonly CallChoice[] = ['talked', 'not_picked', 'not_interested'];
+/** CRM calls have no Not interested (the client has already paid for the package). */
+export const CRM_CALL_CHOICES: readonly CallChoice[] = ['talked', 'not_picked'];
+export function callChoices(kind: CallKind): readonly CallChoice[] {
+  return isCrmCallKind(kind) ? CRM_CALL_CHOICES : CALL_CHOICES;
+}
 
 export const CALL_CHOICE_LABELS: Record<CallChoice, string> = {
   talked: 'Talked to client',
@@ -63,6 +97,8 @@ export const CALL_CHOICE_LABELS: Record<CallChoice, string> = {
   done: 'Done',
   call_later: 'Call later',
   agreed: 'Client agreed – will pay',
+  // Talked to client on a Reminder call: it closes the call (no follow-up).
+  confirmed: 'Talked to client',
 };
 
 /** Not interested is possible only after this many earlier calls on the same call. */
@@ -93,6 +129,9 @@ export const CALL_EVENT_LABELS: Record<CallEvent, string> = {
   not_needed: 'Not needed: client already paid',
   package_part_paid: 'Package part payment received',
   package_started: 'Package started – with CRM',
+  session_booked: 'Session booked: call closed',
+  session_done: 'Session done: call closed',
+  session_rescheduled: 'Session rescheduled: reminder moved',
 };
 
 export const CALL_OUTCOME_LABELS: Record<CallOutcome, string> = {
@@ -107,6 +146,8 @@ export const CALL_OUTCOME_LABELS: Record<CallOutcome, string> = {
   not_needed: 'Not needed: client already paid',
   package_started: 'Package started – with CRM',
   part_paid: 'Part payment received',
+  session_booked: 'Closed: session booked',
+  session_done: 'Closed: session done',
 };
 
 export const CALL_NOTE_MAX = 2000;
@@ -125,10 +166,16 @@ export const NEEDS_EARLIER_CALL = 'At least 2 calls are needed first.';
 /** Once any package amount is paid, only a super admin can mark the Package call Not interested (owner, 2026-11-24). */
 export const PACKAGE_PAID_ADMIN_ONLY = 'A package payment is already received. Only an admin can mark Not interested.';
 
-/** These choices keep the call open and need a follow-up date and time (older ones included, for the history). */
-export function needsFollowUp(choice: CallChoice): boolean {
+/**
+ * These choices keep the call open and need a follow-up date and time (older ones included, for the history). On a
+ * Reminder call, Talked to client closes the call instead: no follow-up.
+ */
+export function needsFollowUp(choice: CallChoice, kind?: CallKind): boolean {
+  if (kind === 'reminder' && choice === 'talked') return false;
   return choice === 'talked' || choice === 'not_picked' || choice === 'call_later' || choice === 'agreed';
 }
+export const CRM_NO_NOT_INTERESTED = 'A CRM call cannot be marked Not interested.';
+export const CRM_CALL_NOT_YOURS = "Only this client's CRM can mark this call.";
 
 // --- India time (UTC+5:30, no daylight saving) and working hours ------------------------------------------
 
@@ -288,4 +335,39 @@ export function packageContext(doneAt: string | null, counsellorName: string | n
 export function pendingPaymentContext(paidPaise: number, startPaise: number): string {
   const r = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
   return `Paid ${r(paidPaise)} of ${r(startPaise)} · ${r(Math.max(startPaise - paidPaise, 0))} pending`;
+}
+
+// --- CRM calls: the one context line of a task (CRM sessions step 2) ---------------------------------------------------
+
+export interface CrmTaskContext {
+  kind: CrmCallKind;
+  session_no: number;
+  paid_paise: number;
+  total_paise: number;
+  /** Still to pay before that session can be booked (0 = paid). */
+  needed_paise: number;
+  /** Reminder call: the session's slot, already in words ("Thu, 3 Dec 2026, 10:00–10:30 am"), and its counsellor. */
+  slot: string | null;
+  counsellor_name: string | null;
+  /** When the last session was marked done. */
+  last_done_at: string | null;
+}
+
+/**
+ * "Paid ₹10,000 of ₹31,500 · book Session 1" · "Session 2 · Thu, 3 Dec 2026, 10:00–10:30 am · Preeti" ·
+ * "Session 1 done 28 Nov · Session 2 is paid" · "₹5,000 needed for Session 2".
+ */
+export function crmTaskContext(t: CrmTaskContext): string {
+  const r = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
+  const done = t.last_done_at ? `Session ${t.session_no - 1} done ${day(t.last_done_at)} · ` : '';
+  switch (t.kind) {
+    case 'welcome':
+      return `Paid ${r(t.paid_paise)} of ${r(t.total_paise)} · book Session 1`;
+    case 'reminder':
+      return `Session ${t.session_no}${t.slot ? ` · ${t.slot}` : ''}${t.counsellor_name ? ` · ${t.counsellor_name}` : ''}`;
+    case 'session_booking':
+      return `${done}Session ${t.session_no} is paid`;
+    default:
+      return t.needed_paise > 0 ? `${done}${r(t.needed_paise)} needed for Session ${t.session_no}` : `${done}Session ${t.session_no} is paid now: book it`;
+  }
 }

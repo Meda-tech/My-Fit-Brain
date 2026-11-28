@@ -8,6 +8,7 @@ export async function markCallAction(input: MarkCallInput): Promise<{ success: b
   if (result.success) {
     revalidatePath('/tasks');
     revalidatePath('/purchases');
+    revalidatePath('/crm');
   }
   return result;
 }

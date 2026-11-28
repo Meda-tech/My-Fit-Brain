@@ -4,12 +4,14 @@
 //
 // The package journey: Sessions 1–8, each with Planned (the booked slot) and Actual (marked done), locked sessions
 // with the amount still needed, and under each session what happened, in time order: booked, rescheduled, done, and
-// the package payments made while that session was the next one.
+// the package payments made while that session was the next one, and the CRM calls about that session with every call
+// attempt (Welcome under Session 1; Reminder, Session booking and Instalment under their own session).
 
 import { presentationLabel, type FreeDay, type FreeSlotRow } from './booking';
 import { rupees, type Milestone, type PackagePayment } from './package';
 import { paymentMethodLabel } from '../components/payments/format';
 import type { JourneyItem, JourneyStatus } from './journey';
+import { CALL_CHOICE_LABELS, CALL_KIND_LABELS, type CallChoice, type CallEvent, type CallOutcome, type CrmCallKind } from './calls';
 
 export interface SessionMove {
   moved_at: string;
@@ -39,6 +41,42 @@ export interface PackageSession {
   done_by_name: string | null;
   /** Every reschedule, oldest first. */
   moves: SessionMove[];
+}
+
+/** A CRM call of a package (Welcome, Reminder, Session booking, Instalment) with its history, oldest first. */
+export interface PackageCall {
+  id: string;
+  kind: CrmCallKind;
+  /** The session the call is about (Welcome: 1). */
+  session_no: number;
+  status: 'open' | 'closed';
+  outcome: CallOutcome | null;
+  /** When the call shows in My tasks (a Reminder call is made when the session is booked, for later). */
+  created_at: string;
+  due_at: string;
+  closed_at: string | null;
+  logs: {
+    id: string;
+    at: string;
+    entry: 'call' | 'event';
+    choice: CallChoice | null;
+    note: string | null;
+    follow_up_at: string | null;
+    event: CallEvent | null;
+    by_name: string | null;
+  }[];
+}
+
+/** The call to make now on a package: the open one, soonest due. `shows` is false while it is not in My tasks yet. */
+export function openPackageCall(calls: PackageCall[], now: Date): { call: PackageCall; shows: boolean; late: boolean; priorCalls: number } | null {
+  const call = calls.filter((c) => c.status === 'open').sort((a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime())[0];
+  if (!call) return null;
+  return {
+    call,
+    shows: new Date(call.created_at).getTime() <= now.getTime(),
+    late: new Date(call.due_at).getTime() < now.getTime(),
+    priorCalls: call.logs.filter((l) => l.entry === 'call').length,
+  };
 }
 
 /** What "Book session" / "Reschedule" shows, as the database calculates it (package_session_options()). */
@@ -130,6 +168,8 @@ export interface PackageJourneyInput {
   milestones: Milestone[];
   sessions: PackageSession[];
   payments: PackagePayment[];
+  /** The CRM calls of the package, with their history. */
+  calls?: PackageCall[];
 }
 
 const slotAt = (date: string, time: string) => new Date(`${date}T${time.slice(0, 8)}+05:30`).toISOString();
@@ -172,10 +212,28 @@ export function buildPackageJourney(input: PackageJourneyInput, now: Date): Sess
     );
   }
 
+  // A CRM call sits under the session it is about: when it was made, every call attempt, and how it closed.
+  const callItems: JourneyItem[][] = Array.from({ length: total }, () => []);
+  for (const c of input.calls ?? []) {
+    const label = CALL_KIND_LABELS[c.kind];
+    const under = callItems[Math.min(Math.max(c.session_no, 1), total) - 1];
+    for (const l of c.logs) {
+      if (l.entry === 'call' && l.choice) {
+        under.push({ at: l.at, kind: 'call', title: `${label}: ${CALL_CHOICE_LABELS[l.choice]}`, detail: null, note: l.note, by: l.by_name, followUp: l.follow_up_at });
+      } else if (l.event === 'created') {
+        under.push(item(l.at, 'system', label, l.note, null));
+      } else if (l.event === 'session_rescheduled') {
+        under.push(item(l.at, 'system', 'Reminder call moved', l.note, l.by_name));
+      } else if (l.event === 'session_booked' || l.event === 'session_done') {
+        under.push(item(l.at, 'system', `${label} closed`, l.note, null));
+      }
+    }
+  }
+
   return Array.from({ length: total }, (_, i) => {
     const n = i + 1;
     const s = sessions.find((x) => x.session_no === n) ?? null;
-    const items = [...paymentItems[i]];
+    const items = [...paymentItems[i], ...callItems[i]];
     const base = { key: `session-${n}`, sessionNo: n, title: `Session ${n}`, whoRole: 'Counsellor' as const, actualLate: false, notNeeded: null };
 
     if (s) {

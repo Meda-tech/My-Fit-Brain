@@ -2,7 +2,8 @@ import 'server-only';
 import { createClient } from '../supabase/server';
 import { createAdminClient } from '../supabase/admin';
 import { requireStaff } from '../auth';
-import { SESSION_BOOK_FAILED, SESSION_MOVE_FAILED, type PackageSession, type SessionMove, type SessionOptions } from '../sessions';
+import { SESSION_BOOK_FAILED, SESSION_MOVE_FAILED, type PackageCall, type PackageSession, type SessionMove, type SessionOptions } from '../sessions';
+import { callKind, isCrmCallKind } from '../calls';
 import { canViewCrm } from './crm';
 
 // Package sessions (CRM sessions, step 1). The client's CRM books and reschedules for their own clients, super admins
@@ -29,6 +30,31 @@ export async function packageSessions(packageId: string): Promise<PackageSession
     ...s,
     moves: Array.isArray(s.moves) ? (s.moves as SessionMove[]) : [],
   }));
+}
+
+/**
+ * The CRM calls of one package (Welcome, Reminder, Session booking, Instalment) with their history. Read with the
+ * signed-in staff member's own session: a CRM reads only the calls of their own clients' packages (RLS).
+ */
+export async function packageCalls(packageId: string): Promise<PackageCall[]> {
+  const { profile } = await requireStaff();
+  if (!canViewCrm(profile.role) || !UUID.test(packageId)) return [];
+  const db = await createClient();
+  const { data, error } = await db
+    .from('calls')
+    .select('id, kind, session_no, status, outcome, created_at, due_at, closed_at, call_logs(id, at, entry, choice, note, follow_up_at, event, by_name)')
+    .eq('purchase_id', packageId);
+  // Before the migration 20261128100000 the column session_no does not exist: no calls.
+  if (error) return [];
+  type Raw = Omit<PackageCall, 'kind' | 'logs'> & { kind: string; call_logs: PackageCall['logs'] | null };
+  return ((data ?? []) as unknown as Raw[])
+    .filter((c) => isCrmCallKind(callKind(c.kind)))
+    .map(({ call_logs, ...c }) => ({
+      ...c,
+      kind: callKind(c.kind) as PackageCall['kind'],
+      session_no: c.session_no ?? 1,
+      logs: [...(call_logs ?? [])].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()),
+    }));
 }
 
 /** True when this staff member may work on the package: a super admin, or the client's CRM (asked under RLS). */

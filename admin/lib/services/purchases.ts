@@ -10,6 +10,7 @@ import {
   type PurchaseTab,
   type StageRow,
 } from '../purchases';
+import { callKind } from '../calls';
 import type { AssessmentProgress, CallChoice, CallEvent, CallKind, CallOutcome, CallReason } from '../calls';
 import type { Presentation } from '../booking';
 import type { PackagePayment, PackageState } from '../package';
@@ -340,7 +341,7 @@ async function withNames(db: Db, raw: RawPurchase[], fullView: boolean): Promise
       tries: tries.length,
       last_tried_at: last?.created_at ?? r.created_at,
       last_try_failed: last?.status === 'failed',
-      open_call: open ? { id: open.id, kind: open.kind, due_at: open.due_at } : null,
+      open_call: open ? { id: open.id, kind: callKind(open.kind), due_at: open.due_at } : null,
       assessment_progress: progress.get(r.id) ?? 'not_started',
       presentation: booked
         ? { id: booked.id, counsellor_id: booked.counsellor_id, counsellor_name: names.coordinator(booked.counsellor_id), on_date: booked.on_date, start_time: booked.start_time, end_time: booked.end_time, marked_by_admin: booked.marked_by_admin, booked_at: booked.booked_at, booked_by_name: booked.booked_by_name, done_at: booked.done_at, done_by_name: booked.done_by_name }

@@ -11,7 +11,7 @@ import { CrmPackagePanel } from '../../components/crm/CrmPackagePanel';
 import { formatAmount, formatDate } from '../../components/payments/format';
 import { milestoneLabel } from '../../lib/package';
 import { canViewCrm, crmPackagePayments, listCrmPackages, listCrmStaff, type CrmPackageRow } from '../../lib/services/crm';
-import { packageSessions } from '../../lib/services/sessions';
+import { packageCalls, packageSessions } from '../../lib/services/sessions';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +40,9 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
   const [all, staff] = await Promise.all([listCrmPackages(), superAdmin ? listCrmStaff() : Promise.resolve([])]);
   const rows = all.filter((r) => !crmFilter || (crmFilter === CRM_NOT_ASSIGNED ? !r.crm_id : r.crm_id === crmFilter));
   const open = sp.open && UUID.test(sp.open) ? all.find((r) => r.id === sp.open) ?? null : null;
-  const [payments, sessions] = open ? await Promise.all([crmPackagePayments(open.parent_purchase_id), packageSessions(open.id)]) : [[], []];
+  const [payments, sessions, calls] = open
+    ? await Promise.all([crmPackagePayments(open.parent_purchase_id), packageSessions(open.id), packageCalls(open.id)])
+    : [[], [], []];
 
   const href = (openId?: string) => {
     const q = new URLSearchParams();
@@ -140,7 +142,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
         )}
       </Card>
 
-      {open && <CrmPackagePanel pkg={open} payments={payments} sessions={sessions} closeHref={href()} showCrm={superAdmin} now={new Date()} />}
+      {open && <CrmPackagePanel pkg={open} payments={payments} sessions={sessions} calls={calls} closeHref={href()} showCrm={superAdmin} now={new Date()} />}
     </AdminShell>
   );
 }
