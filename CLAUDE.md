@@ -755,6 +755,35 @@ One new function; nothing existing changed.
   11:00 am; Sunday → Sat 4–6 pm), a Sunday with and without custom slots, the dashboard values, and that a CRM reads no
   session notes, reports, answers or client records.
 
+**Session feedback** (owner, 2026-11-30; branch `step-session-feedback`, from `step-crm-sessions`; migration
+`20261130000000_session_feedback.sql`; checks `docs/tasks/43-session-feedback-verify.sql`; behaviour test
+`supabase/staging/staging-test-session-feedback.sql`, rolled back). Always "Session feedback" on screens, never
+"review". Wider allowed values (standing permission): `calls.kind` + `final_feedback`, `calls.outcome` +
+`feedback_received`, `call_logs.event` + `feedback_received`.
+
+- `session_feedback` (one row per session: rating 1–5, text 20–2,000 characters, recorded by / at, and the
+  counsellor who took that session; never changed or removed). Saved by the client's CRM or a super admin, only after
+  the session is done (`session_feedback_save()`).
+- **When it is taken**: in the CRM's next call. "Talked to client" on a **Session booking call** or **Instalment call**
+  needs the "Session N feedback" form (N = the session before) while that feedback is missing; `call_mark()` refuses
+  it otherwise ("Save the Session 1 feedback first."), and `call_mark_with_feedback()` saves the feedback and marks the
+  call in one step (both or nothing). "Not picked / Call later" needs none. Welcome and Reminder calls never ask
+  (`feedbackSessionOf()` in `admin/lib/feedback.ts`).
+- **No booking before feedback**: `package_session_book()` refuses the next session until the previous session's
+  feedback is saved; `package_session_options()` then returns `feedback_session_id / _no`, and Book session (call row,
+  panel, dialog: one component) shows the same form first, then the slots. **Adding a package payment never waits.**
+- **Final feedback call** (kind `final_feedback`, made by `crm_calls_sync()` when the last session is marked done; due
+  2 working hours later; Talked to client · Not picked / Call later, no Not interested): Talked to client needs the
+  last session's feedback and closes the call ("Feedback received"). Saving that feedback elsewhere closes it too.
+- **Who reads feedback (RLS, one rule)**: super admins; the client's CRM; the counsellor who took THAT session
+  (`active_counsellor_id()`), never another counsellor's sessions. Coordinators and clients never.
+- **Where it shows**: the form `components/feedback/FeedbackFields.tsx` (five rating buttons, text with a live
+  character count); the Package journey shows under each done session "Session notes ✓ · Feedback ✓ ★4" or "Feedback
+  pending" (`crm_package_feedback()`: the CRM learns only that notes exist, never their text) and the feedback as a
+  line; the panel says "All 8 sessions completed · feedback received / pending"; My sessions shows the rating and text
+  on done sessions; the CRM dashboard marks rows "Feedback pending" (`crm_feedback_pending()`).
+- Not built: editing feedback, feedback from the client app, reports on ratings.
+
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
 - Migration `20261121600000_counsellor_clients.sql`, checks `docs/tasks/30-counsellor-clients-verify.sql`, behaviour
@@ -1122,6 +1151,7 @@ existing migrations, `.env*` files.
   then on the owner runs production SQL again.
 - **Built on STAGING, waiting for the owner's go-live: CRM sessions** (owner, 2026-11-28; branch `step-crm-sessions`,
   nothing on production, not merged). All four steps done on staging 2026-11-29: sessions and booking · CRM calls ·
-  My sessions, Session done and session notes · CRM dashboard and end-to-end checks. Six files to paste later, in
-  order: `docs/deploy/production-log.md`.
+  My sessions, Session done and session notes · CRM dashboard and end-to-end checks. Then **Session feedback**
+  (2026-11-30, branch `step-session-feedback` on top of it, staging only). Seven files to paste later, in order:
+  `docs/deploy/production-log.md`.
 - Next: Task 07 — polish.

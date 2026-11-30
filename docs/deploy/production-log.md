@@ -77,8 +77,9 @@ token table).
 
 ## To paste later, in order
 
-**CRM sessions (owner, 2026-11-28; branch `step-crm-sessions`).** On staging only. Paste the six files below in
-this order, in one sitting, when the owner decides to go live with the whole phase.
+**CRM sessions (owner, 2026-11-28; branch `step-crm-sessions`) and Session feedback (2026-11-30; branch
+`step-session-feedback`, on top of it).** On staging only. Paste the seven files below in this order, in one sitting,
+when the owner decides to go live with the whole phase.
 
 | # | File | On staging since | Checks |
 |---|---|---|---|
@@ -88,10 +89,11 @@ this order, in one sitting, when the owner decides to go live with the whole pha
 | 4 | `20261128100001_reminder_due_now.sql` (step 2 fix: a Reminder call for a session booked after its normal reminder time is due by the session's start, not at the moment of booking; new body for one function only; removes nothing). **Paste right after row 3.** | 2026-11-28 | `docs/tasks/40-crm-calls-verify.sql` (15 rows); then 23 again |
 | 5 | `20261129000000_session_notes.sql` (step 3: My sessions, Session done and session notes. New table `session_notes` (one row per session; read only by the client's counsellors and super admins, with a RESTRICTIVE "report roles only" rule on top; never CRM, coordinators or the client; never changed or removed), `package_session_mark_done()` (notes required), `my_sessions()`; no existing table, rule or function changed; no allowed-values list touched; removes nothing) | 2026-11-29 | `docs/tasks/41-session-notes-verify.sql` (8 rows) |
 | 6 | `20261129100000_crm_dashboard.sql` (step 4: the CRM dashboard's sessions done, next session and open call. One new function `crm_package_progress()`; no table, rule or existing function changed; removes nothing) | 2026-11-29 | `docs/tasks/42-crm-dashboard-verify.sql` (3 rows) |
+| 7 | `20261130000000_session_feedback.sql` (Session feedback, branch `step-session-feedback`: new table `session_feedback` (one per session; read by super admins, the client's CRM and the counsellor who took that session; never coordinators or clients; never changed or removed); Talked to client on a Session booking / Instalment call needs the feedback; no booking before the previous session's feedback; the Final feedback call after the last session. WIDER allowed values, standing permission: `calls.kind` + `final_feedback`, `calls.outcome` + `feedback_received`, `call_logs.event` + `feedback_received`. New bodies for `call_mark()`, `crm_calls_sync()`, `package_session_book()`, `package_session_options()`, `crm_tasks()`, `crm_package_progress()`; removes nothing) | 2026-11-30 | `docs/tasks/43-session-feedback-verify.sql` (11 rows) |
 
-All four steps are built and tested on staging (2026-11-29). End-to-end test on staging:
+All four steps and Session feedback are built and tested on staging (2026-11-30). End-to-end test on staging:
 `supabase/staging/staging-e2e-crm-sessions.sql` (rolled back; 25 rows true). Deploy the admin app (and the client app,
-for the one Privacy page line) from the same branch when these six files are pasted.
+for the one Privacy page line) from the branch `step-session-feedback` when these seven files are pasted.
 
 (Rows 46–47 went live on 2026-11-25, 12:10 pm IST.)
 
