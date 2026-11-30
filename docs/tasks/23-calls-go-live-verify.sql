@@ -45,8 +45,8 @@ select 'paid more than 7 days before go-live: no open automatic Assessment call 
               where c.kind = 'assessment' and c.status = 'open' and pu.paid_at < g.go_live_at - interval '7 days'
                 and not exists (select 1 from public.call_logs l where l.call_id = c.id and l.entry = 'call'))
 union all
-select 'calls closed by the go-live rule have the outcome before_go_live (and only they)',
-  not exists (select 1 from public.calls where (closed_note is not null) <> (outcome is not distinct from 'before_go_live'))
+select 'calls closed by the go-live rule have the outcome before_go_live (and only they; Not needed calls of the 2026-11-23 fix also carry a note)',
+  not exists (select 1 from public.calls where outcome is distinct from 'not_needed' and (closed_note is not null) <> (outcome is not distinct from 'before_go_live'))
 union all
 select '"reopened" lines only on Payment calls',
   not exists (select 1 from public.call_logs l join public.calls c on c.id = l.call_id

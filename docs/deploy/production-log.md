@@ -67,6 +67,13 @@ token table).
 | 45 | `20261123400000_call_choices.sql` ("Mark as call done" on every call: Talked to client · Not picked / Call later · Not interested after at least 2 calls; no Done) | 2026-11-23, 4:58:49 pm IST (run by Claude with the owner's permission for this go-live only). Check 36: 4 true, 0 false. Branch `step-assessment-payment-button` (with `step-call-choices`) merged and pushed right after (`6b1ce4d`) |
 | 46 | `20261124000000_package_part_payments_crm.sql` (package part payments, handover to CRM, CRM role and page; wider allowed values: role `crm`, call outcome `package_started`, events `package_part_paid` / `package_started`, the part-amount rule; removes nothing) | 2026-11-25, 12:10:35 pm IST (run by Claude with the owner's permission for this go-live only). Result: `crm_assign_waiting` = 0 (no package was waiting). No checks run on production (owner: no tests on production; everything was tested on staging) |
 | 47 | `20261125000000_package_pending_payment_call.sql` (Pending payment call after a package part payment; the start amount in at most 2 payments; wider allowed values: call kind `pending_payment`, outcome `part_paid`; removes nothing) | 2026-11-25, 12:10:47 pm IST (same go-live). No checks run on production (owner's decision). Branches `step-package-part-payments-crm` and `step-package-pending-payment-call` merged into `main` and pushed right after. CRM staff added the same day: Anushka (`anushkamfb.crm@gmail.com`), active, by Claude at the owner's request |
+| 48 | `20261128000000_package_sessions.sql` (CRM sessions step 1: package sessions and booking; wider rule `client_counsellors_source`; removes nothing) | 2026-11-30, 12:25:22 pm IST (run by Claude with the owner's permission for this go-live only) |
+| 49 | `20261128000001_package_sessions_keep_fix.sql` (a direct change of a session's slot is always refused) | 2026-11-30, 12:25:24 pm IST (same go-live). Check 39: 16 true, 0 false |
+| 50 | `20261128100000_crm_calls.sql` (CRM calls: Welcome, Reminder, Session booking, Instalment; wider allowed values on `calls` / `call_logs`; removes nothing). No package had started on production, so it made no calls | 2026-11-30, 12:25:27 pm IST (same go-live) |
+| 51 | `20261128100001_reminder_due_now.sql` (a late-booked Reminder call is due by the session's start) | 2026-11-30, 12:25:28 pm IST (same go-live). Check 40: 15 true, 0 false |
+| 52 | `20261129000000_session_notes.sql` (My sessions, Session done, session notes) | 2026-11-30, 12:25:30 pm IST (same go-live). Check 41: 8 true, 0 false |
+| 53 | `20261129100000_crm_dashboard.sql` (`crm_package_progress()`) | 2026-11-30, 12:25:32 pm IST (same go-live). Check 42: 3 true, 0 false |
+| 54 | `20261130000000_session_feedback.sql` (Session feedback and the Final feedback call; wider allowed values: `calls.kind` + `final_feedback`, `calls.outcome` + `feedback_received`, `call_logs.event` + `feedback_received`; removes nothing) | 2026-11-30, 12:25:35 pm IST (same go-live). Check 43: 11 true, 0 false. Also run read-only after: 37 (20/20), 38 (12/12), 23 (19/19 with its widened Not needed line). Branch `step-session-feedback` (with `step-crm-sessions`) fast-forwarded into `main` and pushed right after (`426fe2c`) |
 
 ## One-time data fixes (not migrations)
 
@@ -77,9 +84,8 @@ token table).
 
 ## To paste later, in order
 
-**CRM sessions (owner, 2026-11-28; branch `step-crm-sessions`) and Session feedback (2026-11-30; branch
-`step-session-feedback`, on top of it).** On staging only. Paste the seven files below in this order, in one sitting,
-when the owner decides to go live with the whole phase.
+Nothing waiting. (The seven CRM sessions and Session feedback files below went live on 2026-11-30, 12:25 pm IST:
+rows 48–54 above. Kept here for their notes.)
 
 | # | File | On staging since | Checks |
 |---|---|---|---|
@@ -148,6 +154,8 @@ the flow), 19 clients, 25 payments; open calls: 9 Booking and 1 Payment, all due
 
 | Date | What | Result |
 |---|---|---|
+| 2026-11-30, 12:23 pm IST | Full production backup before rows 48–54 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-11-30-1223` | full.dump (pg_dump -Fc) 1,023,636 bytes; schema.sql 616,810; data.sql 1,498,927 |
+| 2026-11-30 | **Dress rehearsal** of rows 48–54 on a temporary local copy restored from that backup (never production, never staging; deleted afterwards) | Restore without error; all seven files ran without error; checks 39–43, 21, 21b, 24, 25, 26, 27, 30, 37, 38 all true; 23 had one false line that production already had (the three "Not needed" Payment calls of the 2026-11-23 fix carry a note), so that check line was widened |
 | 2026-11-25, 12:09 pm IST | Full production backup before rows 46–47 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-11-25-1209` | full.dump (pg_dump -Fc) 907,749 bytes; schema.sql 571,192; data.sql 1,158,976 |
 | 2026-11-23, 4:58 pm IST | Full production backup before row 45 (`supabase/prod-readonly.ps1 -Backup`) into `D:TechMedaackupsprod-2026-11-23-1658` | full.dump (pg_dump -Fc) 894,967 bytes; schema.sql 570,168; data.sql 1,106,849 (restored from the dump without error) |
 | 2026-11-23, 3:37 pm IST | Full production backup before rows 43–44 (`supabase/prod-readonly.ps1 -Backup`) into `D:TechMedaackupsprod-2026-11-23-1537` | full.dump (pg_dump -Fc) 877,673 bytes; schema.sql 555,938; data.sql 1,104,705 (restored from the dump without error) |

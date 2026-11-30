@@ -630,7 +630,7 @@ results with you"). The client never sees a report in the app.
 - Staging: fake CRM logins `crm@example.com`, `crm2@example.com` (`supabase/staging/staging-add-crm-logins.sql`); six
   fake clients at the Package call stage (`supabase/staging/staging-part-payments-setup.sql`).
 
-### Package sessions (CRM sessions, owner 2026-11-28; STAGING only, branch `step-crm-sessions`)
+### Package sessions (CRM sessions, owner 2026-11-28; on production since 2026-11-30)
 
 Built step by step, all four done on staging (2026-11-29): 1 sessions and booking · 2 CRM calls · 3 counsellor and
 session notes · 4 CRM dashboard and end-to-end checks. **Counsellor availability is not changed**: sessions use the same slots as report presentations.
@@ -755,7 +755,7 @@ One new function; nothing existing changed.
   11:00 am; Sunday → Sat 4–6 pm), a Sunday with and without custom slots, the dashboard values, and that a CRM reads no
   session notes, reports, answers or client records.
 
-**Session feedback** (owner, 2026-11-30; branch `step-session-feedback`, from `step-crm-sessions`; migration
+**Session feedback** (owner, 2026-11-30; on production since 2026-11-30; migration
 `20261130000000_session_feedback.sql`; checks `docs/tasks/43-session-feedback-verify.sql`; behaviour test
 `supabase/staging/staging-test-session-feedback.sql`, rolled back). Always "Session feedback" on screens, never
 "review". Wider allowed values (standing permission): `calls.kind` + `final_feedback`, `calls.outcome` +
@@ -1149,9 +1149,9 @@ existing migrations, `.env*` files.
   on production, run by Claude with the owner's permission for that go-live only, after a backup
   (`D:\Tech\Meda\backups\prod-2026-11-25-1209`); no checks on production (owner's decision). CRM staff: Anushka. From
   then on the owner runs production SQL again.
-- **Built on STAGING, waiting for the owner's go-live: CRM sessions** (owner, 2026-11-28; branch `step-crm-sessions`,
-  nothing on production, not merged). All four steps done on staging 2026-11-29: sessions and booking · CRM calls ·
-  My sessions, Session done and session notes · CRM dashboard and end-to-end checks. Then **Session feedback**
-  (2026-11-30, branch `step-session-feedback` on top of it, staging only). Seven files to paste later, in order:
-  `docs/deploy/production-log.md`.
+- **Done: CRM sessions and Session feedback, 2026-11-30, 12:25 pm IST** (branches `step-crm-sessions` +
+  `step-session-feedback`, fast-forwarded into `main` and pushed): the seven files (rows 48–54 of
+  `docs/deploy/production-log.md`) on production, checks 39–43 all true; rehearsed first on a local copy of the backup.
+  Run by Claude with the owner's permission for that go-live only, after a backup
+  (`D:\Tech\Meda\backups\prod-2026-11-30-1223`). From then on the owner runs production SQL again.
 - Next: Task 07 — polish.
