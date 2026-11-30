@@ -81,6 +81,8 @@ BEGIN
   SELECT p_package, p_no, cb, p_date, v_start, v_start + interval '30 minutes', admin, 'Test Super Admin' FROM t RETURNING id INTO v_id;
   IF p_done THEN
     UPDATE public.package_sessions SET status = 'done', done_at = now(), done_by = (SELECT admin FROM t), done_by_name = 'Test Super Admin' WHERE id = v_id;
+    -- (Session feedback, 2026-11-30: the next session waits for the feedback of the one before.)
+    PERFORM public.session_feedback_save(v_id, 4, 'Feedback for this test session, long enough.', (SELECT admin FROM t));
   END IF;
   RETURN v_id;
 END;
@@ -160,6 +162,10 @@ SELECT 'Talked to client on a Reminder call: the call closes (Done), no follow-u
 
 -- 5. Session done, next session not paid: Instalment call -------------------------------------------------------------
 UPDATE public.package_sessions SET status = 'done', done_at = now(), done_by = (SELECT admin FROM t), done_by_name = 'Test Super Admin' WHERE id = (SELECT s1 FROM s);
+-- (Session feedback, 2026-11-30: the next session waits for the feedback of the one before.)
+SELECT count(public.session_feedback_save(x.id, 4, 'Feedback for this test session, long enough.', (SELECT admin FROM t))) >= 0 AS feedback_saved
+FROM public.package_sessions x WHERE x.status = 'done' AND x.package_purchase_id IN (SELECT unnest(ARRAY[k1, k2, k3, k4]) FROM k)
+  AND NOT EXISTS (SELECT 1 FROM public.session_feedback f WHERE f.session_id = x.id);
 SELECT 'Session 1 done with ₹10,000 paid: an Instalment call for Session 2, due 2 working hours later, "₹5,000 needed"; no Session booking call',
   (SELECT c.status = 'open' AND c.session_no = 2 AND c.due_at = public.add_working_hours(now(), 2)
           AND EXISTS (SELECT 1 FROM public.call_logs l WHERE l.call_id = c.id AND l.event = 'created' AND l.note = '₹5,000 needed for Session 2')
@@ -192,6 +198,10 @@ SELECT 'a reschedule after the Reminder call was closed opens it again for the n
   (SELECT c.status = 'open' AND c.outcome IS NULL AND c.due_at = ((SELECT monday + 12 FROM t) + time '11:00') AT TIME ZONE 'Asia/Kolkata'
    FROM pg_temp.call_of((SELECT k1 FROM k), 'reminder_2') c);
 UPDATE public.package_sessions SET status = 'done', done_at = now(), done_by = (SELECT admin FROM t), done_by_name = 'Test Super Admin' WHERE id = (SELECT id FROM s2);
+-- (Session feedback, 2026-11-30: the next session waits for the feedback of the one before.)
+SELECT count(public.session_feedback_save(x.id, 4, 'Feedback for this test session, long enough.', (SELECT admin FROM t))) >= 0 AS feedback_saved
+FROM public.package_sessions x WHERE x.status = 'done' AND x.package_purchase_id IN (SELECT unnest(ARRAY[k1, k2, k3, k4]) FROM k)
+  AND NOT EXISTS (SELECT 1 FROM public.session_feedback f WHERE f.session_id = x.id);
 SELECT 'Session 2 marked done: its Reminder call closes by itself; ₹15,000 paid, so an Instalment call for Session 3 ("₹10,000 needed")',
   (SELECT c.status = 'closed' AND c.outcome = 'session_done' FROM pg_temp.call_of((SELECT k1 FROM k), 'reminder_2') c)
   AND (SELECT c.status = 'open' AND EXISTS (SELECT 1 FROM public.call_logs l WHERE l.call_id = c.id AND l.note = '₹10,000 needed for Session 3')
@@ -212,15 +222,15 @@ SELECT '₹20,000 paid: Session 2 booked closes the Session booking call; after 
 
 -- 8. Paid in full: Session booking calls only, and nothing after the last session -------------------------------------
 SELECT count(pg_temp.past_session((SELECT k2 FROM k), n, (SELECT monday - 2 FROM t) - 7 * (8 - n))) = 8 AS eight_sessions_done FROM generate_series(1, 8) n;
-SELECT 'paid in full, all 8 sessions done: Welcome, 8 Reminder calls, 7 Session booking calls (2–8), no Instalment call, nothing open',
-  (SELECT count(*) = 16 AND count(*) FILTER (WHERE kind = 'welcome') = 1 AND count(*) FILTER (WHERE kind LIKE 'reminder\_%') = 8
+SELECT 'paid in full, all 8 sessions done: Welcome, 8 Reminder calls, 7 Session booking calls (2–8), no Instalment call, the Final feedback call (closed by the Session 8 feedback), nothing open',
+  (SELECT count(*) = 17 AND count(*) FILTER (WHERE kind = 'final_feedback' AND outcome = 'feedback_received') = 1 AND count(*) FILTER (WHERE kind = 'welcome') = 1 AND count(*) FILTER (WHERE kind LIKE 'reminder\_%') = 8
           AND count(*) FILTER (WHERE kind LIKE 'session\_booking\_%') = 7 AND count(*) FILTER (WHERE kind LIKE 'instalment\_%') = 0
           AND bool_and(status = 'closed')
    FROM public.calls WHERE purchase_id = (SELECT k2 FROM k));
 SELECT 'each call is about its own session; the Reminder calls closed when the session was marked done',
-  (SELECT bool_and(session_no = regexp_replace(kind, '^.*_', '')::int) FROM public.calls WHERE purchase_id = (SELECT k2 FROM k) AND kind <> 'welcome')
+  (SELECT bool_and(session_no = regexp_replace(kind, '^.*_', '')::int) FROM public.calls WHERE purchase_id = (SELECT k2 FROM k) AND kind NOT IN ('welcome', 'final_feedback'))
   AND (SELECT bool_and(outcome = 'session_done') FROM public.calls WHERE purchase_id = (SELECT k2 FROM k) AND kind LIKE 'reminder\_%')
-  AND (SELECT bool_and(outcome = 'session_booked') FROM public.calls WHERE purchase_id = (SELECT k2 FROM k) AND kind NOT LIKE 'reminder\_%');
+  AND (SELECT bool_and(outcome = 'session_booked') FROM public.calls WHERE purchase_id = (SELECT k2 FROM k) AND kind NOT LIKE 'reminder\_%' AND kind <> 'final_feedback');
 
 -- 9. Who sees the CRM calls ---------------------------------------------------------------------------------------------
 GRANT SELECT ON t, p, k, c TO authenticated;
