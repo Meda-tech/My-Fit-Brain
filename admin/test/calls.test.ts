@@ -66,6 +66,8 @@ describe('calls', () => {
       reminder: 'Reminder call',
       session_booking: 'Session booking call',
       instalment: 'Instalment call',
+      // Session feedback (2026-11-30), see feedback.test.ts.
+      final_feedback: 'Final feedback call',
     });
     // One set of choices for every call (owner, 2026-11-23); no Done, no Client agreed.
     expect(CALL_CHOICES.map((c) => CALL_CHOICE_LABELS[c])).toEqual(['Talked to client', 'Not picked / Call later', 'Not interested']);

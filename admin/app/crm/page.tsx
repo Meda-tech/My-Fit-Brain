@@ -14,6 +14,7 @@ import { presentationLabel } from '../../lib/booking';
 import { CALL_KIND_LABELS, dueLabel, isCallLate } from '../../lib/calls';
 import { canViewCrm, crmPackagePayments, listCrmPackages, listCrmStaff, type CrmPackageRow } from '../../lib/services/crm';
 import { packageCalls, packageSessions } from '../../lib/services/sessions';
+import { packageMarks } from '../../lib/services/feedback';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,12 @@ function sessionsText(r: CrmPackageRow): string {
 function nextSessionText(r: CrmPackageRow): string {
   if (r.booked) return `Session ${r.booked.session_no} · ${presentationLabel(r.booked.on_date, r.booked.start_time, r.booked.end_time)}`;
   return r.sessions_done >= (r.sessions ?? 8) ? 'All completed' : 'Not booked';
+}
+
+// A small marker on rows where a done session has no feedback yet.
+function FeedbackPending({ r }: { r: CrmPackageRow }) {
+  if (r.feedback_pending === null) return null;
+  return <span className="block text-[12px] font-semibold text-coral-deep">Feedback pending</span>;
 }
 
 // The open CRM call of a package: its name, and Due / Late; a Reminder call made for later says from when it shows.
@@ -71,9 +78,9 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
   const [all, staff] = await Promise.all([listCrmPackages(), superAdmin ? listCrmStaff() : Promise.resolve([])]);
   const rows = all.filter((r) => !crmFilter || (crmFilter === CRM_NOT_ASSIGNED ? !r.crm_id : r.crm_id === crmFilter));
   const open = sp.open && UUID.test(sp.open) ? all.find((r) => r.id === sp.open) ?? null : null;
-  const [payments, sessions, calls] = open
-    ? await Promise.all([crmPackagePayments(open.parent_purchase_id), packageSessions(open.id), packageCalls(open.id)])
-    : [[], [], []];
+  const [payments, sessions, calls, marks] = open
+    ? await Promise.all([crmPackagePayments(open.parent_purchase_id), packageSessions(open.id), packageCalls(open.id), packageMarks(open.id)])
+    : [[], [], [], []];
 
   const now = new Date();
   const href = (openId?: string) => {
@@ -128,6 +135,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
                   </p>
                   <p className="m-0 text-[14px] text-ink">
                     Sessions {sessionsText(r)} · Next: {nextSessionText(r)}
+                    <FeedbackPending r={r} />
                   </p>
                   <p className="m-0 text-[14px] text-ink">
                     Paid {formatAmount(r.paid_paise)} of {formatAmount(r.total_paise)} · Remaining {formatAmount(r.remaining_paise)}
@@ -168,7 +176,10 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
                       <td className={cn(TD, 'whitespace-nowrap font-medium text-teal')}>{formatAmount(r.paid_paise)}</td>
                       <td className={cn(TD, 'whitespace-nowrap')}>{formatAmount(r.remaining_paise)}</td>
                       <td className={TD}>{nextLabel(r)}</td>
-                      <td className={cn(TD, 'whitespace-nowrap font-medium text-ink')}>{sessionsText(r)}</td>
+                      <td className={cn(TD, 'whitespace-nowrap font-medium text-ink')}>
+                        {sessionsText(r)}
+                        <FeedbackPending r={r} />
+                      </td>
                       <td className={TD}>{nextSessionText(r)}</td>
                       <td className={TD}>
                         <OpenCall r={r} now={now} />
@@ -183,7 +194,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
         )}
       </Card>
 
-      {open && <CrmPackagePanel pkg={open} payments={payments} sessions={sessions} calls={calls} closeHref={href()} showCrm={superAdmin} now={now} />}
+      {open && <CrmPackagePanel pkg={open} payments={payments} sessions={sessions} calls={calls} marks={marks} closeHref={href()} showCrm={superAdmin} now={now} />}
     </AdminShell>
   );
 }

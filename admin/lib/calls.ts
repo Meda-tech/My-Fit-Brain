@@ -7,13 +7,14 @@ export type CoordinatorCallKind = 'payment' | 'assessment' | 'booking' | 'packag
 /**
  * CRM calls (CRM sessions step 2, owner 2026-11-28; migration 20261128100000_crm_calls.sql), on a Package purchase:
  * welcome (package started → book Session 1) · reminder (one per booked session) · session_booking (a session is done,
- * the next one is paid) · instalment (a session is done, the next one is not paid yet).
+ * the next one is paid) · instalment (a session is done, the next one is not paid yet) · final_feedback (the last
+ * session is done: take its feedback; Session feedback, 2026-11-30, migration 20261130000000_session_feedback.sql).
  */
-export type CrmCallKind = 'welcome' | 'reminder' | 'session_booking' | 'instalment';
+export type CrmCallKind = 'welcome' | 'reminder' | 'session_booking' | 'instalment' | 'final_feedback';
 export type CallKind = CoordinatorCallKind | CrmCallKind;
 
 export const COORDINATOR_CALL_KINDS: readonly CoordinatorCallKind[] = ['payment', 'assessment', 'booking', 'package', 'pending_payment'];
-export const CRM_CALL_KINDS: readonly CrmCallKind[] = ['welcome', 'reminder', 'session_booking', 'instalment'];
+export const CRM_CALL_KINDS: readonly CrmCallKind[] = ['welcome', 'reminder', 'session_booking', 'instalment', 'final_feedback'];
 export function isCrmCallKind(kind: string): kind is CrmCallKind {
   return (CRM_CALL_KINDS as readonly string[]).includes(kind);
 }
@@ -50,7 +51,8 @@ export type CallEvent =
   | 'package_started'
   | 'session_booked'
   | 'session_done'
-  | 'session_rescheduled';
+  | 'session_rescheduled'
+  | 'feedback_received';
 export type CallOutcome =
   | 'done'
   | 'not_interested'
@@ -64,7 +66,8 @@ export type CallOutcome =
   | 'package_started'
   | 'part_paid'
   | 'session_booked'
-  | 'session_done';
+  | 'session_done'
+  | 'feedback_received';
 
 export const CALL_KIND_LABELS: Record<CallKind, string> = {
   payment: 'Payment call',
@@ -76,6 +79,7 @@ export const CALL_KIND_LABELS: Record<CallKind, string> = {
   reminder: 'Reminder call',
   session_booking: 'Session booking call',
   instalment: 'Instalment call',
+  final_feedback: 'Final feedback call',
 };
 
 /**
@@ -132,6 +136,7 @@ export const CALL_EVENT_LABELS: Record<CallEvent, string> = {
   session_booked: 'Session booked: call closed',
   session_done: 'Session done: call closed',
   session_rescheduled: 'Session rescheduled: reminder moved',
+  feedback_received: 'Feedback received: call closed',
 };
 
 export const CALL_OUTCOME_LABELS: Record<CallOutcome, string> = {
@@ -148,6 +153,7 @@ export const CALL_OUTCOME_LABELS: Record<CallOutcome, string> = {
   part_paid: 'Part payment received',
   session_booked: 'Closed: session booked',
   session_done: 'Closed: session done',
+  feedback_received: 'Feedback received',
 };
 
 export const CALL_NOTE_MAX = 2000;
@@ -168,10 +174,10 @@ export const PACKAGE_PAID_ADMIN_ONLY = 'A package payment is already received. O
 
 /**
  * These choices keep the call open and need a follow-up date and time (older ones included, for the history). On a
- * Reminder call, Talked to client closes the call instead: no follow-up.
+ * Reminder call and on the Final feedback call, Talked to client closes the call instead: no follow-up.
  */
 export function needsFollowUp(choice: CallChoice, kind?: CallKind): boolean {
-  if (kind === 'reminder' && choice === 'talked') return false;
+  if ((kind === 'reminder' || kind === 'final_feedback') && choice === 'talked') return false;
   return choice === 'talked' || choice === 'not_picked' || choice === 'call_later' || choice === 'agreed';
 }
 export const CRM_NO_NOT_INTERESTED = 'A CRM call cannot be marked Not interested.';
@@ -367,6 +373,8 @@ export function crmTaskContext(t: CrmTaskContext): string {
       return `Session ${t.session_no}${t.slot ? ` · ${t.slot}` : ''}${t.counsellor_name ? ` · ${t.counsellor_name}` : ''}`;
     case 'session_booking':
       return `${done}Session ${t.session_no} is paid`;
+    case 'final_feedback':
+      return `All ${t.session_no} sessions done · take the Session ${t.session_no} feedback`;
     default:
       return t.needed_paise > 0 ? `${done}${r(t.needed_paise)} needed for Session ${t.session_no}` : `${done}Session ${t.session_no} is paid now: book it`;
   }

@@ -43,6 +43,8 @@ export interface CrmPackageRow {
   booked: { session_no: number; on_date: string; start_time: string; end_time: string } | null;
   /** The open CRM call, soonest due, or null. `shows_at` is when it enters My tasks. */
   open_call: { kind: CrmCallKind; session_no: number; shows_at: string; due_at: string } | null;
+  /** A done session has no feedback yet: that session's number (the earliest), else null. */
+  feedback_pending: number | null;
 }
 
 interface ProgressRow {
@@ -65,7 +67,7 @@ export async function listCrmPackages(): Promise<CrmPackageRow[]> {
   if (!canViewCrm(profile.role)) return [];
   const db = await createClient();
   // Both at the same time: the packages, and their progress (sessions done, next session, open call).
-  const [{ data, error }, progress] = await Promise.all([db.rpc('crm_packages'), db.rpc('crm_package_progress')]);
+  const [{ data, error }, progress, pending] = await Promise.all([db.rpc('crm_packages'), db.rpc('crm_package_progress'), db.rpc('crm_feedback_pending')]);
   if (error) {
     // Before the migration 20261124000000 the function does not exist: an empty page.
     if (error.code === '42883' || error.code === 'PGRST202') return [];
@@ -73,7 +75,9 @@ export async function listCrmPackages(): Promise<CrmPackageRow[]> {
   }
   // Before the migration 20261129100000 the progress function does not exist: the rows show without it.
   const byPackage = new Map(((progress.error ? [] : progress.data ?? []) as ProgressRow[]).map((p) => [p.package_id, p]));
-  type Raw = Omit<CrmPackageRow, 'milestones' | 'sessions_done' | 'booked' | 'open_call'> & { milestones: unknown };
+  // Before the migration 20261130000000 the function does not exist: no marker.
+  const pendingBy = new Map(((pending.error ? [] : pending.data ?? []) as { package_id: string; session_no: number }[]).map((x) => [x.package_id, x.session_no]));
+  type Raw = Omit<CrmPackageRow, 'milestones' | 'sessions_done' | 'booked' | 'open_call' | 'feedback_pending'> & { milestones: unknown };
   return ((data ?? []) as Raw[]).map((r) => {
     const p = byPackage.get(r.id);
     const kind = p?.call_kind ? callKind(p.call_kind) : null;
@@ -87,6 +91,7 @@ export async function listCrmPackages(): Promise<CrmPackageRow[]> {
           ? { session_no: p.next_session_no, on_date: p.next_on_date, start_time: p.next_start_time, end_time: p.next_end_time }
           : null,
       open_call: kind && isCrmCallKind(kind) && p?.call_due_at ? { kind, session_no: p.call_session_no ?? 1, shows_at: p.call_shows_at ?? p.call_due_at, due_at: p.call_due_at } : null,
+      feedback_pending: pendingBy.get(r.id) ?? null,
     };
   });
 }

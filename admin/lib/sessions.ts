@@ -12,6 +12,7 @@ import { rupees, type Milestone, type PackagePayment } from './package';
 import { paymentMethodLabel } from '../components/payments/format';
 import type { JourneyItem, JourneyStatus } from './journey';
 import { CALL_CHOICE_LABELS, CALL_KIND_LABELS, type CallChoice, type CallEvent, type CallOutcome, type CrmCallKind } from './calls';
+import { marksText, ratingText, type SessionMarks } from './feedback';
 
 export interface SessionMove {
   moved_at: string;
@@ -92,6 +93,12 @@ export interface SessionOptions {
   days: { date: string; reason: string | null }[];
   /** Free future slots on the allowed dates. */
   slots: FreeSlotRow[];
+  /**
+   * Book session only: the previous session is done but its feedback is not saved yet. The dialog shows the
+   * "Session N feedback" form first (Session feedback, 2026-11-30).
+   */
+  feedback_session_id?: string | null;
+  feedback_session_no?: number | null;
 }
 
 /**
@@ -157,6 +164,8 @@ export interface SessionTask {
   canBook: boolean;
   /** Locked: how much more must be paid in total. */
   neededPaise: number;
+  /** A done session whose feedback is not saved yet. */
+  feedbackPending: boolean;
 }
 
 export interface PackageJourneyInput {
@@ -170,6 +179,11 @@ export interface PackageJourneyInput {
   payments: PackagePayment[];
   /** The CRM calls of the package, with their history. */
   calls?: PackageCall[];
+  /**
+   * Per done session: whether session notes exist (the CRM never sees their text) and the client's feedback, or none
+   * while it is pending (Session feedback, 2026-11-30).
+   */
+  marks?: SessionMarks[];
 }
 
 const slotAt = (date: string, time: string) => new Date(`${date}T${time.slice(0, 8)}+05:30`).toISOString();
@@ -224,7 +238,7 @@ export function buildPackageJourney(input: PackageJourneyInput, now: Date): Sess
         under.push(item(l.at, 'system', label, l.note, null));
       } else if (l.event === 'session_rescheduled') {
         under.push(item(l.at, 'system', 'Reminder call moved', l.note, l.by_name));
-      } else if (l.event === 'session_booked' || l.event === 'session_done') {
+      } else if (l.event === 'session_booked' || l.event === 'session_done' || l.event === 'feedback_received') {
         under.push(item(l.at, 'system', `${label} closed`, l.note, null));
       }
     }
@@ -261,10 +275,25 @@ export function buildPackageJourney(input: PackageJourneyInput, now: Date): Sess
       }
       if (s.done_at) items.push(item(s.done_at, 'client', 'Session done', null, s.done_by_name));
       const done = s.status === 'done';
+      // Under a done session: notes exist ✓ (never their text) and the feedback, or "Feedback pending".
+      const mark = (input.marks ?? []).find((m) => m.session_id === s.id) ?? null;
+      if (done && mark?.feedback) {
+        items.push({
+          at: mark.feedback.recorded_at,
+          kind: 'client',
+          title: `Session ${n} feedback ${ratingText(mark.feedback.rating)}`,
+          detail: null,
+          note: mark.feedback.feedback,
+          by: mark.feedback.recorded_by_name,
+          followUp: null,
+        });
+      }
       return {
         ...base,
         who: s.counsellor_name,
         status: done ? 'done' : 'open',
+        statusNote: done && input.marks ? marksText(mark) : undefined,
+        feedbackPending: done && !!input.marks && !mark?.feedback,
         planned: slotAt(s.on_date, s.start_time),
         plannedLabel: presentationLabel(s.on_date, s.start_time, s.end_time),
         actual: s.done_at,
@@ -290,6 +319,7 @@ export function buildPackageJourney(input: PackageJourneyInput, now: Date): Sess
       session: null,
       canBook,
       neededPaise: needed,
+      feedbackPending: false,
     };
   });
 }

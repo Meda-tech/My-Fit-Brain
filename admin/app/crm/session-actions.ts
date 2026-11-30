@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { bookSession, moveSession, sessionOptions, type SessionSlotInput } from '../../lib/services/sessions';
 import type { SessionOptions } from '../../lib/sessions';
+import { saveSessionFeedback } from '../../lib/services/feedback';
 
 const LOAD_FAILED = 'The free slots could not be loaded. Please try again.';
 
@@ -20,6 +21,17 @@ function refresh() {
   revalidatePath('/crm');
   revalidatePath('/tasks');
   revalidatePath('/availability');
+}
+
+/** "Session N feedback" saved from Book session (the next session cannot be booked before it). */
+export async function saveFeedbackAction(sessionId: string, rating: number, text: string): Promise<{ success: boolean; error?: string }> {
+  const result = await saveSessionFeedback(sessionId, rating, text);
+  if (result.success) {
+    revalidatePath('/crm');
+    revalidatePath('/tasks');
+    revalidatePath('/sessions');
+  }
+  return result;
 }
 
 export async function bookSessionAction(input: SessionSlotInput): Promise<{ success: boolean; error?: string }> {

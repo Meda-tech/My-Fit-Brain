@@ -29,7 +29,7 @@ describe('CRM call kinds and words', () => {
   });
 
   it('every CRM call has its name; none is a coordinator call', () => {
-    expect(CRM_CALL_KINDS.map((k) => CALL_KIND_LABELS[k])).toEqual(['Welcome call', 'Reminder call', 'Session booking call', 'Instalment call']);
+    expect(CRM_CALL_KINDS.map((k) => CALL_KIND_LABELS[k])).toEqual(['Welcome call', 'Reminder call', 'Session booking call', 'Instalment call', 'Final feedback call']);
     expect(CRM_CALL_KINDS.every(isCrmCallKind)).toBe(true);
     expect(COORDINATOR_CALL_KINDS.some((k) => isCrmCallKind(k))).toBe(false);
   });
