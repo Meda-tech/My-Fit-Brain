@@ -25,7 +25,6 @@ import {
   type CrmCallKind,
 } from '../calls';
 import { presentationLabel } from '../booking';
-import { FEEDBACK_DB_MESSAGES, FEEDBACK_FIRST_PATTERN, checkFeedback, feedbackFirstMessage, feedbackSessionOf } from '../feedback';
 import { isCrm } from '../roles';
 import { canViewPurchases, nameLookup, packageAmounts, packageState, type RawPackagePayment } from './purchases';
 
@@ -262,12 +261,6 @@ export interface MarkCallInput {
   note?: string | null;
   /** datetime-local value, India time. */
   followUp?: string | null;
-  /**
-   * Talked to client on a Session booking, Instalment or Final feedback call whose session has no feedback yet: the
-   * "Session N feedback" form (rating 1–5 and at least 20 characters). Saved together with the call, or not at all.
-   */
-  rating?: number | null;
-  feedback?: string | null;
 }
 
 // Messages from call_mark() that are written for staff and shown as they are.
@@ -283,7 +276,6 @@ const DB_MESSAGES = [
   'A package payment is already received. Only an admin can mark Not interested.',
   CRM_NO_NOT_INTERESTED,
   CRM_CALL_NOT_YOURS,
-  ...FEEDBACK_DB_MESSAGES,
 ];
 
 /**
@@ -295,7 +287,7 @@ export async function markCall(input: MarkCallInput): Promise<{ success: boolean
   if (!canViewPurchases(profile.role) && !isCrm(profile.role)) return { success: false, error: 'Only coordinators, CRM and super admins can mark calls.' };
 
   const db = await createClient();
-  const { data: call } = await db.from('calls').select('id, status, kind, session_no').eq('id', input.callId).maybeSingle();
+  const { data: call } = await db.from('calls').select('id, status, kind').eq('id', input.callId).maybeSingle();
   if (!call) return { success: false, error: 'This call was not found.' };
   if (call.status !== 'open') return { success: false, error: 'This call is already closed.' };
 
@@ -318,29 +310,15 @@ export async function markCall(input: MarkCallInput): Promise<{ success: boolean
     reason = input.reason as CallReason;
   }
 
-  // The feedback form, when it came with Talked to client on a call that takes feedback.
-  let withFeedback: { rating: number; feedback: string } | null = null;
-  const feedbackNo = feedbackSessionOf(kind, Number((call as { session_no: number | null }).session_no ?? 0));
-  if (choice === 'talked' && feedbackNo !== null && (input.rating != null || (input.feedback ?? '').trim() !== '')) {
-    const checked = checkFeedback(input.rating, input.feedback);
-    if (!checked.ok) return { success: false, error: checked.error };
-    withFeedback = { rating: checked.rating, feedback: checked.feedback };
-  }
-
-  const args = {
+  const { error } = await createAdminClient().rpc('call_mark', {
     p_call: input.callId,
     p_by: profile.id,
     p_choice: choice,
     p_reason: reason,
     p_note: note || null,
     p_follow_up: followUp ? followUp.toISOString() : null,
-  };
-  const { error } = withFeedback
-    ? await createAdminClient().rpc('call_mark_with_feedback', { ...args, p_rating: withFeedback.rating, p_feedback: withFeedback.feedback })
-    : await createAdminClient().rpc('call_mark', args);
+  });
   if (error) {
-    // "Save the Session N feedback first.": Talked to client came without the form.
-    if (FEEDBACK_FIRST_PATTERN.test(error.message)) return { success: false, error: feedbackFirstMessage(feedbackNo ?? 1) };
     const known = DB_MESSAGES.find((m) => error.message.includes(m));
     if (!known) console.error('call_mark failed:', error.message);
     return { success: false, error: known ?? 'The call could not be saved. Please try again.' };

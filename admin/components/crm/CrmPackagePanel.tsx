@@ -11,7 +11,6 @@ import { milestoneLabel, type PackagePayment } from '../../lib/package';
 import { buildPackageJourney, openPackageCall, type PackageCall, type PackageSession } from '../../lib/sessions';
 import { CALL_KIND_LABELS, dueLabel } from '../../lib/calls';
 import type { CrmPackageRow } from '../../lib/services/crm';
-import type { SessionMarks } from '../../lib/feedback';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -30,14 +29,12 @@ const SUMMARY = 'flex min-h-11 cursor-pointer list-none items-center gap-2 font-
 // payments, CRM calls and every call attempt). The call to make now (Welcome, Reminder, Session booking, Instalment)
 // sits in a box above the journey with its due time and Mark as call done. "Book session" sits on the next session's
 // row, "Reschedule" on a booked one. The milestones and the package payments with their proof links are collapsed
-// below. Under each done session: "Session notes ✓" (only that they exist, never their text) and "Feedback ✓ ★4" or
-// "Feedback pending" (Session feedback, 2026-11-30). Nothing from the assessment is shown here.
+// below. Nothing from the assessment is shown here.
 export function CrmPackagePanel({
   pkg,
   payments,
   sessions,
   calls,
-  marks,
   closeHref,
   showCrm,
   now,
@@ -46,8 +43,6 @@ export function CrmPackagePanel({
   payments: PackagePayment[];
   sessions: PackageSession[];
   calls: PackageCall[];
-  /** Per done session: notes exist (never their text) and the feedback or pending. */
-  marks: SessionMarks[];
   closeHref: string;
   /** Super admins: who the CRM person is. */
   showCrm: boolean;
@@ -56,7 +51,7 @@ export function CrmPackagePanel({
   const clientLabel = pkg.client_name ?? pkg.phone;
   const next = pkg.remaining_paise > 0 && pkg.next_paid_paise !== null ? { session: pkg.next_session, paid_paise: pkg.next_paid_paise } : null;
   const tasks = buildPackageJourney(
-    { sessionsTotal: pkg.sessions ?? 8, totalPaise: pkg.total_paise, paidPaise: pkg.paid_paise, milestones: pkg.milestones, sessions, payments, calls, marks },
+    { sessionsTotal: pkg.sessions ?? 8, totalPaise: pkg.total_paise, paidPaise: pkg.paid_paise, milestones: pkg.milestones, sessions, payments, calls },
     now
   );
   const toCall = openPackageCall(calls, now);
@@ -124,7 +119,7 @@ export function CrmPackagePanel({
       {allDone && (
         <p className="m-0 mb-6 flex items-center gap-2 rounded-card border border-sand bg-mist p-3 text-[15px] font-semibold text-teal">
           <CheckCircle2 size={18} strokeWidth={2} aria-hidden />
-          All {tasks.length} sessions completed · {tasks.some((t) => t.feedbackPending) ? 'feedback pending' : 'feedback received'}
+          All {tasks.length} sessions completed
         </p>
       )}
 

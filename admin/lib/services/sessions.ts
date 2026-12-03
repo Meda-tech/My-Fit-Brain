@@ -113,7 +113,6 @@ const KNOWN_PATTERNS = [
   /Needs 4 days after \w+'s session\./,
   /One session per week: Session \d+ is in this week\./,
   /A session can be moved only inside its own week \([^)]*\)\./,
-  /Save the Session \d+ feedback first\./,
 ];
 function known(message: string): string | null {
   const plain = KNOWN.find((m) => message.includes(m));

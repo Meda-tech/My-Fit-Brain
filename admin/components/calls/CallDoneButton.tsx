@@ -19,9 +19,7 @@ import {
   type CallKind,
   type CallReason,
 } from '../../lib/calls';
-import { checkFeedback } from '../../lib/feedback';
-import { feedbackNeedAction, markCallAction } from '../../app/tasks/actions';
-import { FeedbackFields } from '../feedback/FeedbackFields';
+import { markCallAction } from '../../app/tasks/actions';
 import { FollowUpPicker, type FollowUpState } from './FollowUpPicker';
 import { Portal } from '../Portal';
 
@@ -34,9 +32,6 @@ const OPTION =
 // Done: a call closes only by itself when the client does the step. A note on every choice. The database checks again.
 // CRM calls (Welcome, Reminder, Session booking, Instalment; 2026-11-28): no Not interested; on a Reminder call Talked
 // to client closes the call (no follow-up).
-// Session feedback (2026-11-30): on a Session booking, Instalment or Final feedback call, Talked to client needs the
-// "Session N feedback" form (rating 1–5, at least 20 characters) while that session has no feedback yet; it is saved
-// together with the call. Talked to client closes the Final feedback call. Not picked / Call later needs no feedback.
 export function CallDoneButton({
   callId,
   kind,
@@ -60,31 +55,16 @@ export function CallDoneButton({
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // The feedback form this call needs before Talked to client (asked when the dialog opens).
-  const takesFeedback = kind === 'session_booking' || kind === 'instalment' || kind === 'final_feedback';
-  const [need, setNeed] = useState<{ sessionId: string; sessionNo: number } | null>(null);
-  const [needLoading, setNeedLoading] = useState(false);
-  const [rating, setRating] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState('');
   const limit = followUpLimit(kind);
   const onFollow = useCallback((s: FollowUpState) => setFollow(s), []);
 
-  const start = async () => {
+  const start = () => {
     setChoice('');
     setReason('');
     setNote('');
-    setRating(null);
-    setFeedback('');
-    setNeed(null);
     setError(null);
     setOpen(true);
-    if (takesFeedback) {
-      setNeedLoading(true);
-      setNeed(await feedbackNeedAction(callId));
-      setNeedLoading(false);
-    }
   };
-  const askFeedback = choice === 'talked' && !!need;
 
   const adminOnly = choice === 'not_interested' && adminOnlyNotInterested;
   const blocked = adminOnly || (choice === 'not_interested' && priorCalls < CALLS_BEFORE_NOT_INTERESTED);
@@ -97,13 +77,6 @@ export function CallDoneButton({
       setError(`Pick a follow-up date and time ${limit.text} (by ${follow.maxText}).`);
       return;
     }
-    if (askFeedback) {
-      const checked = checkFeedback(rating, feedback);
-      if (!checked.ok) {
-        setError(checked.error);
-        return;
-      }
-    }
     setSaving(true);
     setError(null);
     const res = await markCallAction({
@@ -112,8 +85,6 @@ export function CallDoneButton({
       reason: reason || null,
       note,
       followUp: needsFollowUp(choice, kind) ? follow.value : null,
-      rating: askFeedback ? rating : null,
-      feedback: askFeedback ? feedback : null,
     });
     setSaving(false);
     if (!res.success) {
@@ -188,16 +159,6 @@ export function CallDoneButton({
                   </Notice>
                 )}
 
-                {askFeedback && need && (
-                  <FeedbackFields id={`fb-${callId}`} sessionNo={need.sessionNo} rating={rating} onRating={setRating} text={feedback} onText={setFeedback} />
-                )}
-
-                {choice === 'talked' && kind === 'final_feedback' && (
-                  <Notice variant="info" role="status">
-                    This closes the Final feedback call.
-                  </Notice>
-                )}
-
                 {choice && needsFollowUp(choice, kind) && (
                   // A new picker for each choice: the default is In 2 hours again (owner, 2026-11-23).
                   <FollowUpPicker
@@ -263,7 +224,7 @@ export function CallDoneButton({
                   <Button variant="secondary" onClick={() => setOpen(false)}>
                     Cancel
                   </Button>
-                  <Button type="submit" loading={saving} loadingText="Saving..." disabled={!choice || blocked || (needLoading && choice === 'talked')}>
+                  <Button type="submit" loading={saving} loadingText="Saving..." disabled={!choice || blocked}>
                     Save
                   </Button>
                 </div>

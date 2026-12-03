@@ -159,10 +159,6 @@ SELECT 'Session 2 cannot be booked while Session 1 is not done',
   AND pg_temp.fails_with(format('SELECT public.package_session_book(%L, %L, %L, ''10:00'', %L)', (SELECT k1 FROM k), (SELECT cb FROM t), (SELECT monday + 12 FROM t), (SELECT crm_a FROM t)),
                          'Session 1 must be marked done first.');
 UPDATE public.package_sessions SET status = 'done', done_at = now(), done_by = (SELECT admin FROM t), done_by_name = 'Test Super Admin' WHERE id = (SELECT id FROM s1);
--- (Session feedback, 2026-11-30: the next session waits for the feedback of the one before.)
-SELECT count(public.session_feedback_save(x.id, 4, 'Feedback for this test session, long enough.', (SELECT admin FROM t))) >= 0 AS feedback_saved
-FROM public.package_sessions x WHERE x.status = 'done' AND x.package_purchase_id IN (SELECT unnest(ARRAY[k1, k2, k3, k4]) FROM k)
-  AND NOT EXISTS (SELECT 1 FROM public.session_feedback f WHERE f.session_id = x.id);
 SELECT 'Session 1 done, ₹10,000 paid: Session 2 is locked, ₹5,000 needed',
   (SELECT o->>'blocked' = '₹5,000 needed to unlock Session 2.' AND (o->>'needed_paise')::int = 500000 AND (o->>'session_no')::int = 2
    FROM (SELECT public.package_session_options((SELECT k1 FROM k), NULL, (SELECT crm_a FROM t)) AS o) x)
@@ -182,10 +178,6 @@ INSERT INTO public.package_sessions (package_purchase_id, session_no, counsellor
 SELECT (SELECT k2 FROM k), 1, cb, monday + 5, '07:00', '07:30', admin, 'Test Super Admin' FROM t;
 UPDATE public.package_sessions SET status = 'done', done_at = now(), done_by = (SELECT admin FROM t), done_by_name = 'Test Super Admin'
 WHERE package_purchase_id = (SELECT k2 FROM k) AND session_no = 1;
--- (Session feedback, 2026-11-30: the next session waits for the feedback of the one before.)
-SELECT count(public.session_feedback_save(x.id, 4, 'Feedback for this test session, long enough.', (SELECT admin FROM t))) >= 0 AS feedback_saved
-FROM public.package_sessions x WHERE x.status = 'done' AND x.package_purchase_id IN (SELECT unnest(ARRAY[k1, k2, k3, k4]) FROM k)
-  AND NOT EXISTS (SELECT 1 FROM public.session_feedback f WHERE f.session_id = x.id);
 SELECT 'Saturday session: Sunday, Monday, Tuesday, Wednesday refused; next Thursday, Friday, Saturday allowed; the week after refused',
   (SELECT bool_and(public.package_session_day_reason((SELECT k2 FROM k), monday + n) = 'Needs 4 days after Saturday''s session.') FROM t, unnest(ARRAY[6, 7, 8, 9]) n)
   AND (SELECT bool_and(public.package_session_day_reason((SELECT k2 FROM k), monday + n) IS NULL) FROM t, unnest(ARRAY[10, 11, 12]) n)
@@ -242,10 +234,6 @@ INSERT INTO public.package_sessions (package_purchase_id, session_no, counsellor
 SELECT (SELECT k3 FROM k), 1, cb, monday + 1, '07:00', '07:30', admin, 'Test Super Admin' FROM t;
 UPDATE public.package_sessions SET status = 'done', done_at = now(), done_by = (SELECT admin FROM t), done_by_name = 'Test Super Admin'
 WHERE package_purchase_id = (SELECT k3 FROM k) AND session_no = 1;
--- (Session feedback, 2026-11-30: the next session waits for the feedback of the one before.)
-SELECT count(public.session_feedback_save(x.id, 4, 'Feedback for this test session, long enough.', (SELECT admin FROM t))) >= 0 AS feedback_saved
-FROM public.package_sessions x WHERE x.status = 'done' AND x.package_purchase_id IN (SELECT unnest(ARRAY[k1, k2, k3, k4]) FROM k)
-  AND NOT EXISTS (SELECT 1 FROM public.session_feedback f WHERE f.session_id = x.id);
 SELECT 'Tuesday session (₹20,000 paid, Session 2 unlocked): every day of next week allowed; this week''s Sunday refused (one per week)',
   (SELECT o->>'blocked' IS NULL AND (o->>'session_no')::int = 2 FROM (SELECT public.package_session_options((SELECT k3 FROM k), NULL, (SELECT crm_a FROM t)) AS o) x)
   AND (SELECT bool_and(public.package_session_day_reason((SELECT k3 FROM k), monday + n) IS NULL) FROM t, generate_series(7, 13) n)

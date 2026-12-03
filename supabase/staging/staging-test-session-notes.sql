@@ -136,10 +136,6 @@ SELECT public.package_session_mark_done((SELECT id FROM s2), 'Second session not
 SELECT 'Session 2 marked done by a super admin: the notes keep the session''s counsellor and who wrote them',
   (SELECT session_no = 2 AND counsellor_name = 'Zz Test Counsellor B' AND written_by_name = 'Test Super Admin' FROM public.session_notes WHERE session_id = (SELECT id FROM s2));
 -- Session 3 with counsellor C, on the first slot the rules allow (in the future).
--- (Session feedback, 2026-11-30: the next session waits for the feedback of the one before.)
-SELECT count(public.session_feedback_save(x.id, 4, 'Feedback for this test session, long enough.', (SELECT admin FROM t))) >= 0 AS feedback_saved
-FROM public.package_sessions x WHERE x.status = 'done' AND x.package_purchase_id IN (SELECT unnest(ARRAY[k1, k2]) FROM k)
-  AND NOT EXISTS (SELECT 1 FROM public.session_feedback f WHERE f.session_id = x.id);
 CREATE TEMP TABLE s3 ON COMMIT DROP AS
 SELECT public.package_session_book((SELECT k1 FROM k), f.counsellor_id, f.on_date, f.start_time, (SELECT crm_a FROM t)) AS id
 FROM (SELECT (e->>'counsellor_id')::uuid AS counsellor_id, (e->>'on_date')::date AS on_date, (e->>'start_time')::time AS start_time
@@ -199,10 +195,10 @@ SELECT 'back to the server role', set_config('request.jwt.claims', '', true) IS 
 UPDATE public.profiles SET is_active = true WHERE id = (SELECT cb FROM t);
 SELECT count(public.package_session_mark_done(pg_temp.early_session((SELECT k2 FROM k), n, (SELECT today - 2 FROM t) - 7 * (8 - n)), 'Notes of session ' || n, (SELECT admin FROM t))) = 8 AS eight_sessions_done
 FROM generate_series(1, 8) n;
-SELECT 'all 8 sessions done: 8 notes, only the Final feedback call is open, nothing more to book ("All 8 sessions are completed.")',
+SELECT 'all 8 sessions done: 8 notes, no open call, nothing more to book ("All 8 sessions are completed.")',
   (SELECT count(*) = 8 FROM public.session_notes WHERE package_purchase_id = (SELECT k2 FROM k))
   AND (SELECT count(*) = 8 AND bool_and(status = 'done') FROM public.package_sessions WHERE package_purchase_id = (SELECT k2 FROM k))
-  AND (SELECT count(*) = 1 AND bool_and(kind = 'final_feedback') FROM public.calls WHERE purchase_id = (SELECT k2 FROM k) AND status = 'open')
+  AND NOT EXISTS (SELECT 1 FROM public.calls WHERE purchase_id = (SELECT k2 FROM k) AND status = 'open')
   AND (SELECT reason = 'All 8 sessions are completed.' FROM public.package_session_blocked((SELECT k2 FROM k)));
 
 ROLLBACK;

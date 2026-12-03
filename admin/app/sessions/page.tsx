@@ -14,8 +14,6 @@ import { hm } from '../../lib/availability';
 import { sessionStartsAt, type MySessionRow, type SessionNote } from '../../lib/sessions';
 import { listCounsellorsForFilter } from '../../lib/services/presentations';
 import { canViewSessions, listMySessions, sessionNotesOf } from '../../lib/services/sessions';
-import { feedbackOfSessions } from '../../lib/services/feedback';
-import { ratingText, type SessionFeedback } from '../../lib/feedback';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,8 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // filter). Upcoming and past: client, session number, time. "Session done" from the start of the session (super admins
 // at any time) opens ONE required notes box; saving marks it done and the CRM's next call is made. Under each session:
 // the session notes of that client so far, in date order, for whoever takes the next session. The notes come from the
-// database only for the client's counsellors and super admins. A done session also shows the client's feedback (rating
-// and text; Session feedback, 2026-11-30): a counsellor sees it only on the sessions they took.
+// database only for the client's counsellors and super admins.
 export default async function SessionsPage({ searchParams }: { searchParams: Promise<{ counsellor?: string }> }) {
   const { profile } = await requireStaff();
   if (!canViewSessions(profile.role)) redirect('/dashboard');
@@ -35,11 +32,7 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
   const counsellorId = superAdmin && sp.counsellor && UUID.test(sp.counsellor) ? sp.counsellor : '';
 
   const [rows, counsellors] = await Promise.all([listMySessions(counsellorId), superAdmin ? listCounsellorsForFilter() : Promise.resolve([])]);
-  // Notes of these clients, and the client's feedback on the done sessions (a counsellor: only on sessions they took).
-  const [notes, feedback] = await Promise.all([
-    sessionNotesOf(rows.map((r) => r.client_id).filter((id): id is string => !!id)),
-    feedbackOfSessions(rows.filter((r) => r.status === 'done').map((r) => r.id)),
-  ]);
+  const notes = await sessionNotesOf(rows.map((r) => r.client_id).filter((id): id is string => !!id));
   const now = new Date().getTime();
   const started = (r: MySessionRow) => sessionStartsAt(r).getTime() <= now;
   const upcoming = rows.filter((r) => r.status !== 'done' && !started(r));
@@ -61,8 +54,8 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
         </Card>
       ) : (
         <div className="grid gap-6">
-          <Section title="Upcoming" rows={upcoming} empty="Nothing upcoming." superAdmin={superAdmin} now={now} notes={notes} feedback={feedback} />
-          <Section title="Past" rows={past} empty="No past sessions." superAdmin={superAdmin} now={now} notes={notes} feedback={feedback} />
+          <Section title="Upcoming" rows={upcoming} empty="Nothing upcoming." superAdmin={superAdmin} now={now} notes={notes} />
+          <Section title="Past" rows={past} empty="No past sessions." superAdmin={superAdmin} now={now} notes={notes} />
         </div>
       )}
     </AdminShell>
@@ -76,7 +69,6 @@ function Section({
   superAdmin,
   now,
   notes,
-  feedback,
 }: {
   title: string;
   rows: MySessionRow[];
@@ -84,7 +76,6 @@ function Section({
   superAdmin: boolean;
   now: number;
   notes: Map<string, SessionNote[]>;
-  feedback: Map<string, SessionFeedback>;
 }) {
   return (
     <section>
@@ -97,7 +88,7 @@ function Section({
         ) : (
           <ul className="divide-y divide-sand">
             {rows.map((r) => (
-              <SessionItem key={r.id} r={r} superAdmin={superAdmin} now={now} notes={(r.client_id && notes.get(r.client_id)) || []} feedback={feedback.get(r.id) ?? null} />
+              <SessionItem key={r.id} r={r} superAdmin={superAdmin} now={now} notes={(r.client_id && notes.get(r.client_id)) || []} />
             ))}
           </ul>
         )}
@@ -106,19 +97,7 @@ function Section({
   );
 }
 
-function SessionItem({
-  r,
-  superAdmin,
-  now,
-  notes,
-  feedback,
-}: {
-  r: MySessionRow;
-  superAdmin: boolean;
-  now: number;
-  notes: SessionNote[];
-  feedback: SessionFeedback | null;
-}) {
+function SessionItem({ r, superAdmin, now, notes }: { r: MySessionRow; superAdmin: boolean; now: number; notes: SessionNote[] }) {
   const started = sessionStartsAt(r).getTime() <= now;
   const done = r.status === 'done';
   const client = r.client_name ?? r.phone;
@@ -160,24 +139,6 @@ function SessionItem({
             ))}
         </div>
       </div>
-      {/* What the client said about this session, taken by the CRM in the next call. */}
-      {done &&
-        (feedback ? (
-          <div className="mt-2 rounded-card border border-sand bg-cream p-3">
-            <p className="m-0 text-[14px] font-semibold text-ink">
-              Client feedback <span className="text-teal">{ratingText(feedback.rating)}</span>
-              <span className="font-normal text-ink-muted"> of 5</span>
-            </p>
-            <p className="m-0 mt-1 whitespace-pre-line text-[14px] leading-6 text-ink-soft">{feedback.feedback}</p>
-            <p className="m-0 mt-1 text-[12px] text-ink-muted">
-              Taken {formatDateTime(feedback.recorded_at)}
-              {feedback.recorded_by_name ? ` by ${feedback.recorded_by_name}` : ''}
-            </p>
-          </div>
-        ) : (
-          <p className="m-0 mt-2 text-[13px] text-ink-muted">Client feedback: not taken yet.</p>
-        ))}
-
       {/* The client's session notes so far: for whoever takes the next session. */}
       <details className="group mt-2">
         <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-teal">

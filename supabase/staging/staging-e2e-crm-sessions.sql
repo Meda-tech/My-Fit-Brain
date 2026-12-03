@@ -1,5 +1,5 @@
--- STAGING ONLY. End-to-end test of the CRM sessions phase (steps 1–4, and Session feedback): from "package started" to
--- "all 8 sessions completed · feedback received", one journey per starting amount (₹10,000 · ₹20,000 · ₹30,000 · ₹31,500, and one who pays more early),
+-- STAGING ONLY. End-to-end test of the CRM sessions phase (steps 1–4): from "package started" to "all 8 sessions
+-- completed", one journey per starting amount (₹10,000 · ₹20,000 · ₹30,000 · ₹31,500, and one who pays more early),
 -- with the exact sequence of CRM calls; then the booking rules through the real booking functions (the gap, the
 -- same-week reschedule, the Reminder call's times, a Sunday with custom slots), the CRM dashboard, and what a CRM can
 -- never see.
@@ -109,17 +109,6 @@ BEGIN
     IF (SELECT reason FROM public.package_session_blocked(v_package)) IS NOT NULL THEN
       RAISE EXCEPTION 'Session % should be bookable now', n;
     END IF;
-    IF n > 1 THEN
-      -- Booking waits for the feedback of the session before; the CRM takes it in this call (Talked to client).
-      IF (SELECT public.package_session_options(v_package, NULL, (SELECT crm_a FROM t))->>'blocked') IS DISTINCT FROM 'Save the Session ' || (n - 1) || ' feedback first.' THEN
-        RAISE EXCEPTION 'Session %: Book session should first ask for the Session % feedback', n, n - 1;
-      END IF;
-      PERFORM public.call_mark_with_feedback(c.id, (SELECT crm_a FROM t), 'talked', NULL, NULL, public.add_working_hours(now(), 2), 4,
-                                             'Feedback of session ' || (n - 1) || ', as the client said it.');
-      IF (SELECT public.package_session_options(v_package, NULL, (SELECT crm_a FROM t))->>'blocked') IS NOT NULL THEN
-        RAISE EXCEPTION 'Session % should be bookable after the feedback', n;
-      END IF;
-    END IF;
 
     INSERT INTO public.package_sessions (package_purchase_id, session_no, counsellor_id, on_date, start_time, end_time, booked_by, booked_by_name)
     SELECT v_package, n, cb, v_sat - 7 * (8 - n), v_start, v_start + interval '30 minutes', crm_a, 'Test CRM A' FROM t
@@ -137,20 +126,6 @@ BEGIN
       RAISE EXCEPTION 'Session % done: its Reminder call did not close', n;
     END IF;
   END LOOP;
-
-  -- After the last session: the Final feedback call, closed by Talked to client with the Session 8 feedback.
-  IF (SELECT count(*) FROM public.calls WHERE purchase_id = v_package AND status = 'open') <> 1 THEN
-    RAISE EXCEPTION 'After Session 8: expected exactly one open call (the Final feedback call)';
-  END IF;
-  SELECT * INTO c FROM public.calls WHERE purchase_id = v_package AND status = 'open';
-  IF c.kind <> 'final_feedback' OR c.session_no <> 8 OR c.due_at <> public.add_working_hours(c.created_at, 2) THEN
-    RAISE EXCEPTION 'After Session 8: the open call is %, not the Final feedback call due 2 working hours later', c.kind;
-  END IF;
-  v_seq := v_seq || c.kind;
-  PERFORM public.call_mark_with_feedback(c.id, (SELECT crm_a FROM t), 'talked', NULL, NULL, NULL, 5, 'Feedback of session 8, as the client said it.');
-  IF (SELECT status || '/' || outcome FROM public.calls WHERE id = c.id) IS DISTINCT FROM 'closed/feedback_received' THEN
-    RAISE EXCEPTION 'The Final feedback call did not close with the feedback';
-  END IF;
   RETURN array_to_string(v_seq, ' > ');
 END;
 $$;
@@ -196,30 +171,29 @@ SELECT 'package started (paid ₹10,000 or more): the client has a CRM, and the 
 SELECT 'A · paid ₹10,000: Welcome → Session 1 → Instalment ₹5,000 → Session 2 → Instalment ₹10,000 → Session 3 → Instalment ₹6,500 → Session 4 → Session booking calls for 5–8',
   pg_temp.journey((SELECT purchase FROM k WHERE n = 1), 1)
   = 'welcome > reminder_1 > instalment_2:5000 > reminder_2 > instalment_3:10000 > reminder_3 > instalment_4:6500 > reminder_4 > '
- || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8 > final_feedback';
+ || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8';
 SELECT 'B · paid ₹20,000: Session booking call for Session 2, then Instalment ₹5,000 (Session 3) and ₹6,500 (Session 4)',
   pg_temp.journey((SELECT purchase FROM k WHERE n = 2), 2)
   = 'welcome > reminder_1 > session_booking_2 > reminder_2 > instalment_3:5000 > reminder_3 > instalment_4:6500 > reminder_4 > '
- || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8 > final_feedback';
+ || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8';
 SELECT 'C · paid ₹30,000: Session booking calls for Sessions 2 and 3, one Instalment call (₹1,500, Session 4)',
   pg_temp.journey((SELECT purchase FROM k WHERE n = 3), 3)
   = 'welcome > reminder_1 > session_booking_2 > reminder_2 > session_booking_3 > reminder_3 > instalment_4:1500 > reminder_4 > '
- || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8 > final_feedback';
+ || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8';
 SELECT 'D · paid ₹31,500 (full): Session booking calls only, no Instalment call',
   pg_temp.journey((SELECT purchase FROM k WHERE n = 4), 4)
   = 'welcome > reminder_1 > session_booking_2 > reminder_2 > session_booking_3 > reminder_3 > session_booking_4 > reminder_4 > '
- || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8 > final_feedback';
+ || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8';
 SELECT 'paid ₹10,000, then ₹15,000 in the first Instalment call (₹25,000 in total): Session 3 gets a Session booking call, not an Instalment call',
   pg_temp.journey((SELECT purchase FROM k WHERE n = 5), 5, '{"2": 15000}')
   = 'welcome > reminder_1 > instalment_2:5000 > reminder_2 > session_booking_3 > reminder_3 > instalment_4:6500 > reminder_4 > '
- || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8 > final_feedback';
+ || 'session_booking_5 > reminder_5 > session_booking_6 > reminder_6 > session_booking_7 > reminder_7 > session_booking_8 > reminder_8';
 
-SELECT 'at the end of every journey: 8 sessions done, 8 session notes, 8 feedbacks, 17 calls all closed, paid in full, "All 8 sessions are completed."',
+SELECT 'at the end of every journey: 8 sessions done, 8 session notes, 16 calls all closed, paid in full, "All 8 sessions are completed."',
   (SELECT bool_and(
             (SELECT count(*) = 8 AND bool_and(status = 'done') FROM public.package_sessions s WHERE s.package_purchase_id = k.package)
             AND (SELECT count(*) = 8 FROM public.session_notes sn WHERE sn.package_purchase_id = k.package)
-            AND (SELECT count(*) = 8 FROM public.session_feedback sf WHERE sf.package_purchase_id = k.package)
-            AND (SELECT count(*) = 17 AND bool_and(status = 'closed') FROM public.calls c WHERE c.purchase_id = k.package)
+            AND (SELECT count(*) = 16 AND bool_and(status = 'closed') FROM public.calls c WHERE c.purchase_id = k.package)
             AND public.package_paid_paise(k.package) = 3150000
             AND (SELECT reason = 'All 8 sessions are completed.' FROM public.package_session_blocked(k.package)))
    FROM k WHERE n <= 5);
@@ -231,7 +205,6 @@ CREATE TEMP TABLE g ON COMMIT DROP AS SELECT package FROM k WHERE n = 6;
 INSERT INTO public.package_sessions (package_purchase_id, session_no, counsellor_id, on_date, start_time, end_time, booked_by, booked_by_name)
 SELECT (SELECT package FROM g), 1, cb, monday + 5, '04:00', '04:30', crm_a, 'Test CRM A' FROM t;
 SELECT public.package_session_mark_done((SELECT id FROM public.package_sessions WHERE package_purchase_id = (SELECT package FROM g)), 'Session on Saturday.', (SELECT admin FROM t))::text = '' AS saturday_session_done;
-SELECT public.session_feedback_save((SELECT id FROM public.package_sessions WHERE package_purchase_id = (SELECT package FROM g)), 4, 'Feedback on the Saturday session, long enough.', (SELECT crm_a FROM t))::text = '' AS saturday_feedback_saved;
 SELECT 'Session on Saturday: next Monday is refused ("Needs 4 days after Saturday''s session."), also Tuesday and Wednesday',
   (SELECT bool_and(pg_temp.fails_with(format('SELECT public.package_session_book(%L, %L, %L, ''10:00'', %L)', (SELECT package FROM g), cb, monday + d, crm_a),
                                       'Needs 4 days after Saturday''s session.'))
@@ -297,14 +270,14 @@ SELECT 'dashboard: 1/8 with Session 2 booked on Friday 2:00 pm and its Reminder 
 SELECT 'the CRM sees their 9 packages and their sessions and calls, but NO session notes, no reports, no answers, no assessments, no client records, no My sessions',
   (SELECT count(*) = 9 FROM public.crm_package_progress() WHERE package_id IN (SELECT package FROM k))
   AND (SELECT count(*) > 40 FROM public.package_sessions) AND (SELECT count(*) > 80 FROM public.calls)
-  AND (SELECT count(*) = 0 FROM public.session_notes) AND (SELECT count(*) = 41 FROM public.session_feedback)
+  AND (SELECT count(*) = 0 FROM public.session_notes)
   AND (SELECT count(*) = 0 FROM public.attempt_results) AND (SELECT count(*) = 0 FROM public.attempt_answers) AND (SELECT count(*) = 0 FROM public.attempt_details)
   AND (SELECT count(*) = 0 FROM public.attempt_conclusions) AND (SELECT count(*) = 0 FROM public.attempt_alerts) AND (SELECT count(*) = 0 FROM public.attempts)
   AND (SELECT count(*) = 0 FROM public.clients) AND (SELECT count(*) = 0 FROM public.my_sessions());
 SELECT 'as CRM B', set_config('request.jwt.claims', json_build_object('sub', '5eed0000-0000-4000-8000-00000da0d002', 'role', 'authenticated')::text, true) IS NOT NULL;
 SELECT 'another CRM sees none of it',
   (SELECT count(*) = 0 FROM public.crm_package_progress()) AND (SELECT count(*) = 0 FROM public.crm_tasks()) AND (SELECT count(*) = 0 FROM public.package_sessions)
-  AND (SELECT count(*) = 0 FROM public.calls) AND (SELECT count(*) = 0 FROM public.session_notes) AND (SELECT count(*) = 0 FROM public.session_feedback);
+  AND (SELECT count(*) = 0 FROM public.calls) AND (SELECT count(*) = 0 FROM public.session_notes);
 RESET ROLE;
 SELECT 'back to the server role', set_config('request.jwt.claims', '', true) IS NOT NULL;
 

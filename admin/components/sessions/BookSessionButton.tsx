@@ -6,9 +6,7 @@ import { Button, Card, Notice, cn } from '../brand';
 import { dayLabel, slotRange } from '../../lib/availability';
 import { presentationLabel } from '../../lib/booking';
 import { sessionDays, type SessionOptions } from '../../lib/sessions';
-import { checkFeedback } from '../../lib/feedback';
-import { bookSessionAction, moveSessionAction, saveFeedbackAction, sessionOptionsAction } from '../../app/crm/session-actions';
-import { FeedbackFields } from '../feedback/FeedbackFields';
+import { bookSessionAction, moveSessionAction, sessionOptionsAction } from '../../app/crm/session-actions';
 import { Portal } from '../Portal';
 
 interface Picked {
@@ -24,8 +22,6 @@ interface Picked {
 // An allowed date shows the FREE slots of all active counsellors; a date that is not allowed shows why ("Needs 4 days
 // after Saturday's session."). When nothing can be booked yet it says why ("₹5,000 needed to unlock Session 2.").
 // Pick a slot → confirm → booked. The database checks every rule again and refuses a slot someone else took meanwhile.
-// Session feedback (2026-11-30): the next session cannot be booked before the previous session's feedback is saved, so
-// when it is missing the dialog first shows the "Session N feedback" form; after saving, the dates and slots show.
 export function BookSessionButton({
   packageId,
   sessionNo,
@@ -48,8 +44,6 @@ export function BookSessionButton({
   const [picked, setPicked] = useState<Picked | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [rating, setRating] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState('');
   const title = reschedule ? `Reschedule Session ${sessionNo}` : `Book Session ${sessionNo}`;
   const id = `session-${reschedule?.sessionId ?? packageId}`;
 
@@ -61,32 +55,8 @@ export function BookSessionButton({
     setLoading(false);
   };
 
-  const saveFeedback = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!options?.feedback_session_id) return;
-    const checked = checkFeedback(rating, feedback);
-    if (!checked.ok) {
-      setError(checked.error);
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    const res = await saveFeedbackAction(options.feedback_session_id, checked.rating, checked.feedback);
-    setSaving(false);
-    if (!res.success) {
-      setError(res.error ?? 'The feedback could not be saved.');
-      return;
-    }
-    // Saved: now the dates and free slots.
-    setRating(null);
-    setFeedback('');
-    await load();
-  };
-
   const start = async () => {
     setPicked(null);
-    setRating(null);
-    setFeedback('');
     setError(null);
     setOpen(true);
     await load();
@@ -166,26 +136,7 @@ export function BookSessionButton({
                   </dl>
                 ) : loading ? (
                   <p className="m-0 text-ink-muted">Loading free slots…</p>
-                ) : !options ? null : options.feedback_session_id && options.feedback_session_no ? (
-                  <form onSubmit={saveFeedback} className="grid gap-4">
-                    <p className="m-0 text-[15px] text-ink">
-                      Before booking Session {options.session_no}, save what the client said about Session {options.feedback_session_no}.
-                    </p>
-                    <FeedbackFields
-                      id={`fb-${options.feedback_session_id}`}
-                      sessionNo={options.feedback_session_no}
-                      rating={rating}
-                      onRating={setRating}
-                      text={feedback}
-                      onText={setFeedback}
-                    />
-                    <div className="flex justify-end">
-                      <Button type="submit" loading={saving} loadingText="Saving...">
-                        Save feedback
-                      </Button>
-                    </div>
-                  </form>
-                ) : options.blocked ? (
+                ) : !options ? null : options.blocked ? (
                   <p className="m-0 flex items-start gap-2 text-[15px] font-medium text-ink">
                     <Lock size={18} strokeWidth={2} className="mt-0.5 shrink-0 text-teal" aria-hidden />
                     {options.blocked}

@@ -84,8 +84,12 @@ token table).
 
 ## To paste later, in order
 
-Nothing waiting. (The seven CRM sessions and Session feedback files below went live on 2026-11-30, 12:25 pm IST:
-rows 48–54 above. Kept here for their notes.)
+| # | File | On staging since | Checks |
+|---|---|---|---|
+| 1 | `20261203000000_remove_session_feedback.sql` (**DELETES DATA, owner's request 2026-12-03**: removes Session feedback. Drops the table `session_feedback` with every rating and feedback text; deletes every Final feedback call and its call history lines; drops the feedback functions; puts six functions back to their bodies from before Session feedback; narrows the allowed-values lists back: no `final_feedback`, no `feedback_received`. Sessions, session notes, every other call, payments and packages stay. It prints how many feedback rows and Final feedback calls it removed.) Order: first deploy the admin app from branch `step-remove-session-feedback`, then paste this file right away (the old admin code calls the functions this file drops; until the file runs, the database still asks for feedback before a booking). | 2026-12-03 | `docs/tasks/44-remove-session-feedback-verify.sql` (11 rows) |
+
+(The seven CRM sessions and Session feedback files below went live on 2026-11-30, 12:25 pm IST: rows 48–54 above. Kept
+here for their notes.)
 
 | # | File | On staging since | Checks |
 |---|---|---|---|
