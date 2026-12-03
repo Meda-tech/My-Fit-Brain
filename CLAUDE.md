@@ -763,7 +763,7 @@ every saved rating and text, deletes every Final feedback call with its call his
 puts `call_mark()`, `crm_calls_sync()`, `crm_tasks()`, `package_session_book()`, `package_session_options()` and
 `crm_package_progress()` back to their bodies from before, and narrows the allowed-values lists back (no
 `final_feedback`, no `feedback_received`). The app code is the revert of commit 32e3bf0. Do not build feedback or
-ratings again unless the owner asks.
+ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST (no feedback rows existed there).
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
@@ -1135,4 +1135,9 @@ existing migrations, `.env*` files.
   `docs/deploy/production-log.md`) on production, checks 39–43 all true; rehearsed first on a local copy of the backup.
   Run by Claude with the owner's permission for that go-live only, after a backup
   (`D:\Tech\Meda\backups\prod-2026-11-30-1223`). From then on the owner runs production SQL again.
+- **Done: Session feedback removed, 2026-12-03, 4:40 pm IST** (owner request; branch `step-remove-session-feedback`,
+  fast-forwarded into `main` and pushed): `20261203000000_remove_session_feedback.sql` on production after the admin app
+  was live, check 44 all true (39–42, 37, 38 too); production had no feedback rows. Run by Claude with the owner's
+  permission for that go-live only, after a backup (`D:\Tech\Meda\backups\prod-2026-12-03-1639`). From then on the
+  owner runs production SQL again.
 - Next: Task 07 — polish.
