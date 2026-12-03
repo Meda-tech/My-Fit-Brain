@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '../supabase/server';
 import { createAdminClient } from '../supabase/admin';
 import { requireStaff } from '../auth';
@@ -140,7 +141,8 @@ export interface PurchaseDetail extends PurchaseRow {
   blocked_tries: { at: string; signed_in: boolean }[];
 }
 
-type Db = Awaited<ReturnType<typeof createClient>>;
+/** The staff member's own session (RLS decides), or the service role after a role check (Team follow-ups). */
+type Db = SupabaseClient;
 
 const COLUMNS =
   'id, kind, test_code, phone, client_id, amount_paise, status, closed_reason, source, coordinator_id, paid_at, created_at, before_system, ' +
@@ -209,7 +211,8 @@ export interface PackageAmounts {
  */
 export const packageAmounts = cache(async (): Promise<PackageAmounts | null> => {
   const { profile } = await requireStaff();
-  if (!canViewPurchases(profile.role)) return null;
+  // The process coordinator needs the amounts too: Team follow-ups shows a purchase journey.
+  if (!canViewPurchases(profile.role) && profile.role !== 'pc') return null;
   const { data, error } = await createAdminClient().from('packages').select('price_paise, first_min_paise, start_paise').eq('is_active', true).maybeSingle();
   // Before the migration 20261124000000 the two new columns do not exist: no amounts.
   if (error || !data) return null;
@@ -417,7 +420,14 @@ export async function listPurchases(tab: PurchaseTab, page: number): Promise<{ r
 export async function getPurchase(id: string): Promise<PurchaseDetail | null> {
   const { profile } = await requireStaff();
   if (!canViewPurchases(profile.role)) return null;
-  const db = await createClient();
+  return readPurchaseDetail(await createClient(), id, profile.role === 'super_admin');
+}
+
+/**
+ * The reads behind getPurchase(). `db` is the staff member's own session (RLS decides), or the service role for Team
+ * follow-ups, which first checks that the row is behind one of the PC's own open tasks. `fullView`: every package payment.
+ */
+export async function readPurchaseDetail(db: Db, id: string, fullView: boolean): Promise<PurchaseDetail | null> {
   // The row, its payments and its calls are read at the same time (all by id; RLS decides what this staff member
   // sees, so a row they may not see returns nothing and its payments / calls are not used).
   const [{ data }, { data: links }, { data: callData }, { data: blocked }] = await Promise.all([
@@ -449,7 +459,7 @@ export async function getPurchase(id: string): Promise<PurchaseDetail | null> {
   // The row's names and the staff names of its payments, at the same time.
   const staffIds = [...new Set(raw.map((l) => l.p.recorded_by).filter((v): v is string => !!v))];
   const [[row], { data: staff }] = await Promise.all([
-    withNames(db, [data as unknown as RawPurchase], profile.role === 'super_admin'),
+    withNames(db, [data as unknown as RawPurchase], fullView),
     staffIds.length ? createAdminClient().from('profiles').select('id, full_name').in('id', staffIds) : Promise.resolve({ data: [] }),
   ]);
   const staffName = new Map(((staff ?? []) as { id: string; full_name: string }[]).map((s) => [s.id, s.full_name]));

@@ -31,8 +31,12 @@ export interface FollowTask {
   /** Empty = nobody is assigned yet. */
   owner_id: string | null;
   owner_name: string | null;
-  /** The client's name, or "Number ending 1234". Never a phone number. */
-  client_label: string;
+  /** The client's name; empty when the number never registered. */
+  client_name: string | null;
+  /** The last 4 digits of the client's number. Never the whole number (owner, 2026-12-03). */
+  phone_end: string | null;
+  /** The purchase behind the task: the assessment purchase, or the Package purchase (see followJourneyKind). */
+  purchase_id: string | null;
   /** A call's due time; a slot's end. */
   due_at: string;
   /** A counsellor's slot in words ("Thu, 3 Dec 2026, 10:00–10:30 am"). */
@@ -46,6 +50,30 @@ export interface FollowStaff {
   id: string;
   full_name: string;
   team: FollowTeam;
+}
+
+/**
+ * Which journey a task opens (owner, 2026-12-03): a coordinator's call or a report presentation → the assessment
+ * purchase journey; a CRM call or a package session → the package journey.
+ */
+export function followJourneyKind(t: Pick<FollowTask, 'team' | 'kind'>): 'assessment' | 'package' {
+  if (t.team === 'crm' || t.kind === 'session') return 'package';
+  return 'assessment';
+}
+
+export const FOLLOW_JOURNEY_TITLES: Record<'assessment' | 'package', string> = {
+  assessment: 'Assessment journey',
+  package: 'Package journey',
+};
+
+/** The client's name, or "Not registered yet". */
+export function followClientName(t: Pick<FollowTask, 'client_name'>): string {
+  return t.client_name ?? 'Not registered yet';
+}
+
+/** "Mobile ending 4521", or null when the number is not known. */
+export function followPhoneEnd(t: Pick<FollowTask, 'phone_end'>): string | null {
+  return t.phone_end ? `Mobile ending ${t.phone_end}` : null;
 }
 
 /** "Payment call" · "Welcome call" · "Reminder call · Session 3" · "Report presentation" · "Session 3". */
@@ -249,12 +277,16 @@ export function isFollowShow(v: unknown): v is FollowShow {
   return typeof v === 'string' && (FOLLOW_SHOWS as readonly string[]).includes(v);
 }
 
-/** The Team follow-ups address for a team, a list and a person (the defaults, all team · late · everyone, are left out). */
-export function followUpsHref(f: { team?: FollowTeam | ''; show?: FollowShow; person?: string }): string {
+/**
+ * The Team follow-ups address for a team, a list, a person and an open task's journey (the defaults, all team · late ·
+ * everyone · nothing open, are left out).
+ */
+export function followUpsHref(f: { team?: FollowTeam | ''; show?: FollowShow; person?: string; open?: string }): string {
   const q = new URLSearchParams();
   if (f.team) q.set('team', f.team);
   if (f.show && f.show !== 'late') q.set('show', f.show);
   if (f.person) q.set('person', f.person);
+  if (f.open) q.set('open', f.open);
   return q.size ? `/follow-ups?${q}` : '/follow-ups';
 }
 

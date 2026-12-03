@@ -773,7 +773,8 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   not changed.
 - **The PC** follows up with the team, not with clients: she sees whose tasks are late and by how much, then calls that
   coordinator, CRM or counsellor. **She types nothing into the system**: Team follow-ups is read only (no buttons that
-  change anything, no notes, no links into client pages).
+  change anything, no notes, no links into client pages). Of a client she sees the **name and the last 4 digits of the
+  number** only ("Mobile ending 4521"; owner, 2026-12-03), never the whole number.
 - **PC role** (`pc`, shown as "Process Coordinator"; Admin → Team: add, reset password, Make inactive; she has no
   clients, so no Move clients). In the app a PC has ONE menu item, Team follow-ups; every other page sends her to
   `/follow-ups` (`isPc()`, `PC_HOME`, and `limitedHome(role)` in `admin/lib/roles.ts`, which also serves the CRM role).
@@ -794,10 +795,24 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   `admin/lib/services/follow-ups.ts`): four tiles (Late now · People late "n of m" · Longest late · Due today), a team
   switch (Whole team · Coordinators · CRM · Counsellors, with late counts), a **Team** list of every active member
   (late count with a bar, or "On time"; most late first; a tap filters to that person), and the tasks grouped by
-  person with tabs **Late** (default) · Due today · Upcoming · All open. Each task: what it is, the client's name, one
+  person with tabs **Late** (default) · Due today · Upcoming · All open. Each task: what it is, the client's name and
+  "Mobile ending 4521", one
   context line ("No call made yet" / "2 calls made · last: Not picked / Call later, 2 Dec, 4:10 pm" / the slot ·
   "not marked done"), and how late it is in words with "was due …". A task with no owner (a package waiting for a
   CRM) sits under "Not assigned yet". The page reads again every minute while it is in view (`components/follow-ups/AutoRefresh.tsx`).
+- **A task opens the client's journey** (owner, 2026-12-03; `?open=<task id>`, right-side panel
+  `components/follow-ups/FollowJourneyPanel.tsx`, READ ONLY, no buttons): a coordinator's call or a report presentation
+  → the **assessment purchase journey** (the same `buildJourney()` / `JourneyView` as Purchases); a CRM call or a
+  package session → the **package journey** (`buildPackageJourney()`, as on CRM) (`followJourneyKind()`). Top: name,
+  "Mobile ending 4521", the purchase in one line (status and coordinator; or sessions done, paid of the package, CRM),
+  then the task itself (who, how late, calls so far). The task is marked "The late task" in the journey and the panel
+  scrolls to it. The journey shows what Purchases / CRM show: every step, call attempts with their notes, payments
+  in one line each; **no** phone number, proof links, payments list, assessment name, reports, answers or session notes.
+- **How it is read** (`admin/lib/services/follow-ups.ts`): the list from `pc_tasks()` with her own session; then, with
+  the service role after the role check, the purchase behind each task and the number's last 4 digits (`taskRefs()`;
+  the whole number never leaves the server). A journey opens only for a task that is in the list `pc_tasks()` gave
+  this person (`followUpJourney()`), read with the service role through `readPurchaseDetail()` (shared with
+  `getPurchase()`) or the package reads (`readPackageCalls()` shared with `packageCalls()`). No SQL change.
 - **Late is counted in working time** (Mon–Sat 9:00–18:00 India time, `workingMinutesBetween()` in
   `admin/lib/follow-ups.ts`): "25 min late", "3 h late", "2 working days late"; three strengths of the same coral
   (under 2 h · under 1 working day · 1 working day or more), always with an icon and words, never colour alone. All

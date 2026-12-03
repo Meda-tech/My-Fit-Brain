@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
-import { AlarmClock, CalendarClock, CheckCircle2, Hourglass, Users, type LucideIcon } from 'lucide-react';
+import { AlarmClock, CalendarClock, CheckCircle2, ChevronRight, Hourglass, Users, type LucideIcon } from 'lucide-react';
 import { requireStaff } from '../../lib/auth';
 import { AdminShell } from '../../components/AdminShell';
 import { PageHeader } from '../../components/PageHeader';
 import { Card, cn } from '../../components/brand';
 import { AutoRefresh } from '../../components/follow-ups/AutoRefresh';
+import { FollowDueBadge, FollowJourneyPanel } from '../../components/follow-ups/FollowJourneyPanel';
 import { dueLabel } from '../../lib/calls';
 import {
   FOLLOW_ROLE_LABELS,
@@ -14,24 +15,24 @@ import {
   FOLLOW_SHOW_LABELS,
   FOLLOW_TEAMS,
   FOLLOW_TEAM_LABELS,
+  followClientName,
   followContext,
   followKindLabel,
+  followPhoneEnd,
   followPeople,
   followTotals,
   followUpsHref,
   initials,
   isFollowShow,
   isFollowTeam,
-  lateLevel,
   lateSpan,
   lateSpanParts,
-  lateText,
   type FollowPerson,
   type FollowRow,
   type FollowShow,
   type FollowTeam,
 } from '../../lib/follow-ups';
-import { canViewFollowUps, listFollowUps } from '../../lib/services/follow-ups';
+import { canViewFollowUps, followUpJourney, listFollowUps } from '../../lib/services/follow-ups';
 import { syncCalls } from '../../lib/services/purchases';
 
 export const dynamic = 'force-dynamic';
@@ -40,13 +41,15 @@ export const dynamic = 'force-dynamic';
 // to type or save. It answers "who is late, with what, and by how much" so the PC can call that person:
 //   1. four numbers (late now · people with late tasks · longest late · due today);
 //   2. the team, most late first (also the people who are on time); a name shows only that person's tasks;
-//   3. the tasks, grouped by person: Late (default) · Due today · Upcoming · All open.
-// Of a client only the name shows (or "Number ending 1234"): the database gives a PC login nothing else (pc_tasks()).
+//   3. the tasks, grouped by person: Late (default) · Due today · Upcoming · All open. A task opens the client's
+//      journey in a right-side panel (?open=<task>), read only: the assessment purchase journey for a coordinator's call
+//      or a report presentation, the package journey for a CRM call or a session.
+// Of a client only the name and the last 4 digits of the number show (owner, 2026-12-03).
 // "Late" is counted in working time (Mon–Sat, 9 am–6 pm), like every due time in the system.
 export default async function FollowUpsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ team?: string; show?: string; person?: string }>;
+  searchParams: Promise<{ team?: string; show?: string; person?: string; open?: string }>;
 }) {
   const { profile } = await requireStaff();
   if (!canViewFollowUps(profile.role)) redirect('/dashboard');
@@ -55,7 +58,11 @@ export default async function FollowUpsPage({
   // The 30-minute rule for Payment calls runs after the page is sent (as on My tasks): a call that reaches its
   // 30 minutes shows on the next refresh, a minute later.
   after(syncCalls);
-  const { tasks, staff } = await listFollowUps();
+  // The list, and the journey of the task that is open (only a task in this person's own list opens).
+  const [{ tasks, staff }, journey] = await Promise.all([
+    listFollowUps(),
+    sp.open && /^(call|presentation|session):[0-9a-f-]{36}$/i.test(sp.open) ? followUpJourney(sp.open) : Promise.resolve(null),
+  ]);
 
   const now = new Date();
   const everyone = followPeople(tasks, staff, now);
@@ -219,7 +226,7 @@ export default async function FollowUpsPage({
                   </div>
                   <ul className="divide-y divide-sand">
                     {rows.map((r) => (
-                      <TaskRow key={r.id} r={r} now={now} />
+                      <TaskRow key={r.id} r={r} now={now} href={followUpsHref({ team, show, person: person?.key, open: r.id })} current={journey?.task.id === r.id} />
                     ))}
                   </ul>
                 </Card>
@@ -232,6 +239,8 @@ export default async function FollowUpsPage({
           </p>
         </div>
       </div>
+
+      {journey && <FollowJourneyPanel journey={journey} closeHref={followUpsHref({ team, show, person: person?.key })} now={now} />}
     </AdminShell>
   );
 }
@@ -343,38 +352,35 @@ function PersonRow({ p, maxLate, current, href }: { p: FollowPerson; maxLate: nu
   );
 }
 
-const LATE_BADGE: Record<1 | 2 | 3, string> = {
-  1: 'border border-sand bg-cream text-coral-deep',
-  2: 'border border-coral-deep bg-white text-coral-deep',
-  3: 'border border-coral-deep bg-coral-deep text-white',
-};
-
-// One task: what it is, for which client, what was done so far, and how late it is (or when it is due).
-function TaskRow({ r, now }: { r: FollowRow; now: Date }) {
-  const late = r.status === 'late';
+// One task: what it is, for which client (name and the last 4 digits of the number), what was done so far, and how
+// late it is (or when it is due). The whole row opens the client's journey.
+function TaskRow({ r, now, href, current }: { r: FollowRow; now: Date; href: string; current: boolean }) {
+  const phoneEnd = followPhoneEnd(r);
   return (
-    <li className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
-      <div className="min-w-0 flex-1">
-        <p className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-teal">{followKindLabel(r)}</p>
-        <p className="m-0 wrap-break-word font-semibold text-ink">{r.client_label}</p>
-        <p className="m-0 text-[14px] text-ink-soft">{followContext(r)}</p>
-      </div>
-      <div className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:flex-col sm:flex-nowrap sm:items-end sm:justify-center sm:gap-1">
-        {late ? (
-          <>
-            <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-[13px] font-semibold', LATE_BADGE[lateLevel(r.late_minutes)])}>
-              <AlarmClock size={14} strokeWidth={2} aria-hidden />
-              {lateText(r.late_minutes)}
-            </span>
-            <p className="m-0 whitespace-nowrap text-[13px] text-ink-muted">was due {dueLabel(r.due_at, now)}</p>
-          </>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-mist px-3 py-1 text-[13px] font-semibold text-teal">
-            <CalendarClock size={14} strokeWidth={2} aria-hidden />
-            Due {dueLabel(r.due_at, now)}
+    <li>
+      <Link
+        href={href}
+        scroll={false}
+        aria-current={current ? 'true' : undefined}
+        className={cn('flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:gap-4 sm:px-5', current ? 'bg-mist' : 'hover:bg-cream')}
+      >
+        <div className="min-w-0 flex-1">
+          <p className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-teal">{followKindLabel(r)}</p>
+          <p className="m-0 flex flex-wrap items-baseline gap-x-2">
+            <span className="wrap-break-word font-semibold text-ink">{followClientName(r)}</span>
+            {phoneEnd && <span className="whitespace-nowrap font-mono text-[13px] text-ink-muted">{phoneEnd}</span>}
+          </p>
+          <p className="m-0 text-[14px] text-ink-soft">{followContext(r)}</p>
+        </div>
+        <div className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:flex-col sm:flex-nowrap sm:items-end sm:justify-center sm:gap-1">
+          <FollowDueBadge dueAt={r.due_at} now={now} />
+          {r.status === 'late' && <p className="m-0 whitespace-nowrap text-[13px] text-ink-muted">was due {dueLabel(r.due_at, now)}</p>}
+          <span className="hidden items-center gap-1 text-[13px] font-semibold text-teal sm:inline-flex">
+            View journey
+            <ChevronRight size={14} strokeWidth={2} aria-hidden />
           </span>
-        )}
-      </div>
+        </div>
+      </Link>
     </li>
   );
 }

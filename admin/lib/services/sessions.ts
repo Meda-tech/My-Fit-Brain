@@ -1,4 +1,5 @@
 import 'server-only';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '../supabase/server';
 import { createAdminClient } from '../supabase/admin';
 import { requireStaff } from '../auth';
@@ -50,7 +51,14 @@ export async function packageSessions(packageId: string): Promise<PackageSession
 export async function packageCalls(packageId: string): Promise<PackageCall[]> {
   const { profile } = await requireStaff();
   if (!canViewCrm(profile.role) || !UUID.test(packageId)) return [];
-  const db = await createClient();
+  return readPackageCalls(await createClient(), packageId);
+}
+
+/**
+ * The reads behind packageCalls(). `db` is the staff member's own session (RLS decides), or the service role for Team
+ * follow-ups, which first checks that the package is behind one of the PC's own open tasks.
+ */
+export async function readPackageCalls(db: SupabaseClient, packageId: string): Promise<PackageCall[]> {
   const { data, error } = await db
     .from('calls')
     .select('id, kind, session_no, status, outcome, created_at, due_at, closed_at, call_logs(id, at, entry, choice, note, follow_up_at, event, by_name)')

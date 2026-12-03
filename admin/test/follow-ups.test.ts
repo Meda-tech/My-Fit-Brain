@@ -4,8 +4,12 @@ import {
   FOLLOW_SHOW_LABELS,
   FOLLOW_TEAMS,
   FOLLOW_TEAM_LABELS,
+  FOLLOW_JOURNEY_TITLES,
+  followClientName,
   followContext,
+  followJourneyKind,
   followKindLabel,
+  followPhoneEnd,
   followPeople,
   followStatus,
   followTotals,
@@ -47,7 +51,9 @@ const task = (over: Partial<FollowTask>): FollowTask => ({
   session_no: null,
   owner_id: 'reetu',
   owner_name: 'Reetu',
-  client_label: 'Asha Test',
+  client_name: 'Asha Test',
+  phone_end: '4521',
+  purchase_id: 'p1',
   due_at: ist('2026-12-03T13:00:00').toISOString(),
   slot: null,
   calls_made: 0,
@@ -179,6 +185,27 @@ describe('the words of a task', () => {
   });
 });
 
+describe('the client and the journey of a task', () => {
+  it('shows the name and only the last 4 digits of the number', () => {
+    expect(followClientName(task({}))).toBe('Asha Test');
+    expect(followClientName(task({ client_name: null }))).toBe('Not registered yet');
+    expect(followPhoneEnd(task({}))).toBe('Mobile ending 4521');
+    expect(followPhoneEnd(task({ phone_end: null }))).toBeNull();
+  });
+
+  it("a coordinator's call or a report presentation opens the assessment journey; a CRM call or a session the package journey", () => {
+    for (const kind of ['payment', 'assessment', 'booking', 'package', 'pending_payment'] as const) {
+      expect(followJourneyKind(task({ kind }))).toBe('assessment');
+    }
+    expect(followJourneyKind(task({ team: 'counsellor', kind: 'presentation' }))).toBe('assessment');
+    expect(followJourneyKind(task({ team: 'counsellor', kind: 'session', session_no: 2 }))).toBe('package');
+    for (const kind of ['welcome', 'reminder', 'session_booking', 'instalment'] as const) {
+      expect(followJourneyKind(task({ team: 'crm', kind, session_no: 1 }))).toBe('package');
+    }
+    expect(FOLLOW_JOURNEY_TITLES).toEqual({ assessment: 'Assessment journey', package: 'Package journey' });
+  });
+});
+
 describe('who has what', () => {
   const staff: FollowStaff[] = [
     { id: 'anushka', full_name: 'Anushka', team: 'crm' },
@@ -238,5 +265,6 @@ describe('filters', () => {
     expect(followUpsHref({})).toBe('/follow-ups');
     expect(followUpsHref({ show: 'late' })).toBe('/follow-ups');
     expect(followUpsHref({ team: 'crm', show: 'today', person: 'abc' })).toBe('/follow-ups?team=crm&show=today&person=abc');
+    expect(followUpsHref({ open: 'call:1' })).toBe('/follow-ups?open=call%3A1');
   });
 });
