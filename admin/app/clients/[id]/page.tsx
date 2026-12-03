@@ -1,7 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { NotebookPen, UserPlus, User } from 'lucide-react';
 import { requireStaff } from '../../../lib/auth';
-import { CRM_HOME, isCrm } from '../../../lib/roles';
+import { limitedHome } from '../../../lib/roles';
 import { AdminShell } from '../../../components/AdminShell';
 import { PageHeader } from '../../../components/PageHeader';
 import { ClientStatusPill } from '../../../components/ClientStatusPill';
@@ -38,7 +38,8 @@ function formatIndiaDateTime(iso: string): string {
 export default async function ClientDetailPage({ params }: ClientDetailPageProps) {
   const staff = await requireStaff();
   const { profile } = staff;
-  if (isCrm(profile.role)) redirect(CRM_HOME);
+  const onlyPage = limitedHome(profile.role);
+  if (onlyPage) redirect(onlyPage);
   const { id } = await params;
 
   const client = await getClientById(id);

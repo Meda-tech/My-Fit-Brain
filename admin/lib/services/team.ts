@@ -61,7 +61,7 @@ export async function createTeamMember(
   const password = input.password;
 
   if (!isTeamRole(input.role)) {
-    return { success: false, error: 'Please choose Coordinator, Counsellor or CRM.' };
+    return { success: false, error: 'Please choose Coordinator, Counsellor, CRM or Process Coordinator.' };
   }
   const role = input.role;
 

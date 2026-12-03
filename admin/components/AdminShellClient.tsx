@@ -23,6 +23,7 @@ import {
   PhoneCall,
   UserX,
   Package,
+  AlarmClock,
 } from 'lucide-react';
 import { StaffRole } from '../lib/types';
 import { ROLE_LABELS } from '../lib/roles';
@@ -106,7 +107,11 @@ export function AdminShellClient({
   // CRM staff have two pages: My tasks (their CRM calls) and CRM (the packages of their own clients). No clients,
   // assessments or reports for them, in the menu, on the pages and in the database.
   const isCrmRole = role === 'crm';
-  const navItems = isCrmRole
+  // The process coordinator has one page: Team follow-ups (who is late, read only).
+  const isPcRole = role === 'pc';
+  const navItems = isPcRole
+    ? [{ href: '/follow-ups', label: 'Team follow-ups', icon: AlarmClock }]
+    : isCrmRole
     ? [
         { href: '/tasks', label: 'My tasks', icon: PhoneCall },
         { href: '/crm', label: 'CRM', icon: Package },
@@ -132,6 +137,8 @@ export function AdminShellClient({
       : []),
     // CRM: the packages that have started (super admins see all).
     ...(isSuperAdmin ? [{ href: '/crm', label: 'CRM', icon: Package }] : []),
+    // Team follow-ups: the process coordinator's page; super admins see it too.
+    ...(isSuperAdmin ? [{ href: '/follow-ups', label: 'Team follow-ups', icon: AlarmClock }] : []),
     // Counsellor availability and Team: super admins only.
     ...(isSuperAdmin
       ? [

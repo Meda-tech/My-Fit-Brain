@@ -765,6 +765,45 @@ puts `call_mark()`, `crm_calls_sync()`, `crm_tasks()`, `package_session_book()`,
 `final_feedback`, no `feedback_received`). The app code is the revert of commit 32e3bf0. Do not build feedback or
 ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST (no feedback rows existed there).
 
+### Process coordinator (PC) and Team follow-ups (owner, 2026-12-03)
+
+- Migration `20261203100000_pc_follow_ups.sql`, checks `docs/tasks/45-pc-follow-ups-verify.sql` (9 rows), behaviour
+  test `supabase/staging/staging-test-pc-follow-ups.sql` (rolled back). Wider allowed values (standing permission):
+  `profiles.role` + `pc`. **No new table and no new column**; no existing rule dropped or changed. The client app is
+  not changed.
+- **The PC** follows up with the team, not with clients: she sees whose tasks are late and by how much, then calls that
+  coordinator, CRM or counsellor. **She types nothing into the system**: Team follow-ups is read only (no buttons that
+  change anything, no notes, no links into client pages).
+- **PC role** (`pc`, shown as "Process Coordinator"; Admin → Team: add, reset password, Make inactive; she has no
+  clients, so no Move clients). In the app a PC has ONE menu item, Team follow-ups; every other page sends her to
+  `/follow-ups` (`isPc()`, `PC_HOME`, and `limitedHome(role)` in `admin/lib/roles.ts`, which also serves the CRM role).
+- **In the database** a PC login reads no client data: RESTRICTIVE rules `<table>_not_pc` (`pc_login()`) close
+  `clients`, `attempts`, `attempt_answers`, `attempt_details`, `attempt_results`, `attempt_alerts`,
+  `attempt_conclusions` and `questionnaire_versions`; no rule gives her purchases, payments, calls, call history,
+  sessions, session notes, presentations or availability. Her only read is `pc_tasks()` (checks the signed-in user:
+  an active PC or super admin, anyone else gets no rows).
+- **`pc_tasks()`** = every open task of the team, one row each: whose it is, what it is, the client's **name only**
+  (a number never registered shows as "Number ending 1234"), its due time, how many call attempts were made and the
+  last one (time and choice). **Never** a phone number, amount, assessment name, note or report. Four sources:
+  - coordinators: open Payment, Assessment, Booking, Package and Pending payment calls (due = the call's due time,
+    so its latest follow-up);
+  - CRM: open Welcome, Reminder, Session booking and Instalment calls that already show in My tasks;
+  - counsellors: report presentations booked and not marked done, and package sessions booked and not marked done
+    (due = the END of the slot).
+- Admin → **Team follow-ups** (`/follow-ups?team=&show=&person=`; the PC and super admins, `canViewFollowUps()` in
+  `admin/lib/services/follow-ups.ts`): four tiles (Late now · People late "n of m" · Longest late · Due today), a team
+  switch (Whole team · Coordinators · CRM · Counsellors, with late counts), a **Team** list of every active member
+  (late count with a bar, or "On time"; most late first; a tap filters to that person), and the tasks grouped by
+  person with tabs **Late** (default) · Due today · Upcoming · All open. Each task: what it is, the client's name, one
+  context line ("No call made yet" / "2 calls made · last: Not picked / Call later, 2 Dec, 4:10 pm" / the slot ·
+  "not marked done"), and how late it is in words with "was due …". A task with no owner (a package waiting for a
+  CRM) sits under "Not assigned yet". The page reads again every minute while it is in view (`components/follow-ups/AutoRefresh.tsx`).
+- **Late is counted in working time** (Mon–Sat 9:00–18:00 India time, `workingMinutesBetween()` in
+  `admin/lib/follow-ups.ts`): "25 min late", "3 h late", "2 working days late"; three strengths of the same coral
+  (under 2 h · under 1 working day · 1 working day or more), always with an icon and words, never colour alone. All
+  the page's logic is pure and tested (`admin/test/follow-ups.test.ts`).
+- Staging: fake PC login `pc@example.com` (`supabase/staging/staging-add-pc-login.sql`).
+
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
 - Migration `20261121600000_counsellor_clients.sql`, checks `docs/tasks/30-counsellor-clients-verify.sql`, behaviour
@@ -1039,8 +1078,9 @@ so copy the master file there before using a new combination.
 - Gender, relationship status, staff roles and age limits come only from `lib/options.ts` in each app
   (stored values = English strings; labels via i18n).
 - Every new table gets RLS in the same migration.
-- Roles: `super_admin`, `coordinator`, `counsellor`, `crm` (since 20261124000000). Counsellor-only data (answers,
-  results) lives in tables clients and coordinators cannot read (`can_view_reports()`); a CRM login reads none of it.
+- Roles: `super_admin`, `coordinator`, `counsellor`, `crm` (since 20261124000000), `pc` (since 20261203100000).
+  Counsellor-only data (answers, results) lives in tables clients and coordinators cannot read (`can_view_reports()`);
+  a CRM or PC login reads none of it.
 - Never trust client metadata for authorisation; check `profiles` / `clients` by `auth.uid()`.
 
 ## Do not touch without an explicit task
@@ -1140,4 +1180,7 @@ existing migrations, `.env*` files.
   was live, check 44 all true (39–42, 37, 38 too); production had no feedback rows. Run by Claude with the owner's
   permission for that go-live only, after a backup (`D:\Tech\Meda\backups\prod-2026-12-03-1639`). From then on the
   owner runs production SQL again.
+- **Built on staging, not on production yet: Process coordinator (PC) and Team follow-ups, 2026-12-03** (branch
+  `step-pc-follow-ups`, not merged): `20261203100000_pc_follow_ups.sql` waits under "To paste later, in order"; then
+  add the PC login in Admin → Team on production.
 - Next: Task 07 — polish.

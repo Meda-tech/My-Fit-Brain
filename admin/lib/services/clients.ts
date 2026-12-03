@@ -174,6 +174,9 @@ export async function createClientRecord(
   if (staff.profile.role === 'crm') {
     return { success: false, error: 'CRM staff cannot add clients.' };
   }
+  if (staff.profile.role === 'pc') {
+    return { success: false, error: 'Process coordinators cannot add clients.' };
+  }
 
   const fullName = input.fullName.trim();
   if (!fullName || fullName.length < 2) {

@@ -260,7 +260,7 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
 
       <PageHeader
         title="Team"
-        description="Create and manage coordinator, counsellor and CRM accounts and their access."
+        description="Create and manage coordinator, counsellor, CRM and process coordinator accounts and their access."
         actions={
           <Button variant="primary" onClick={() => setCreateModalOpen(true)}>
             <Plus size={18} strokeWidth={2} aria-hidden />

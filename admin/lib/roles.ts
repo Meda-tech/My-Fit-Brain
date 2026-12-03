@@ -5,6 +5,7 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
   coordinator: 'Coordinator',
   counsellor: 'Counsellor',
   crm: 'CRM',
+  pc: 'Process Coordinator',
 };
 
 /**
@@ -14,6 +15,23 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
 export const CRM_HOME = '/crm';
 export function isCrm(role: string): boolean {
   return role === 'crm';
+}
+
+/**
+ * The process coordinator (PC, owner 2026-12-03) follows up with the team, never with clients: one page, Team
+ * follow-ups (read only). Every other page sends them there, and the database closes clients, assessments and reports
+ * for a PC login (migration 20261203100000).
+ */
+export const PC_HOME = '/follow-ups';
+export function isPc(role: string): boolean {
+  return role === 'pc';
+}
+
+/** Staff who work on their own pages only (CRM, PC): where every other page sends them. null = the normal menu. */
+export function limitedHome(role: string): string | null {
+  if (isCrm(role)) return CRM_HOME;
+  if (isPc(role)) return PC_HOME;
+  return null;
 }
 
 /** The CRM page's filter value for packages that wait for a CRM person. */

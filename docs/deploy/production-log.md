@@ -85,7 +85,14 @@ token table).
 
 ## To paste later, in order
 
-Nothing waiting. (`20261203000000_remove_session_feedback.sql` went live on 2026-12-03, 4:40 pm IST: row 55 above.)
+| # | File | On staging since | Checks |
+|---|---|---|---|
+| 1 | `20261203100000_pc_follow_ups.sql` (Process coordinator (PC) and Team follow-ups. WIDER allowed values, standing permission: `profiles.role` + `pc`. New functions `pc_login()` and `pc_tasks()` (read only); eight new RESTRICTIVE rules `<table>_not_pc` that close client data for a PC login. No new table, no new column, no existing rule dropped or changed; removes nothing) | 2026-12-03 | `docs/tasks/45-pc-follow-ups-verify.sql` (9 rows) |
+
+Order for this one: paste the file, run the check, then deploy the admin app (the old app is not affected by the file;
+the new page shows nothing until the file has run), then add the PC login in Admin → Team.
+
+(`20261203000000_remove_session_feedback.sql` went live on 2026-12-03, 4:40 pm IST: row 55 above.)
 
 (The seven CRM sessions and Session feedback files below went live on 2026-11-30, 12:25 pm IST: rows 48–54 above. Kept
 here for their notes.)
