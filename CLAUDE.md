@@ -1198,7 +1198,7 @@ existing migrations, `.env*` files.
 - **Done: new call choices and Add assessment payment, 2026-11-23, 4:58 pm IST** (branches `step-call-choices` +
   `step-assessment-payment-button`, merged into `main`): `20261123400000_call_choices.sql` on production, check 36 all
   true; run by Claude with the owner's permission for that go-live only, after a backup
-  (`D:TechMedaackupsprod-2026-11-23-1658`). From then on the owner runs production SQL again.
+  (`D:\Tech\Meda\backups\prod-2026-11-23-1658`). From then on the owner runs production SQL again.
 - **Done: package part payments, handover to CRM, CRM role and page, the Pending payment call and the start amount in
   2 payments, 2026-11-25, 12:10 pm IST** (branches `step-package-part-payments-crm` + `step-package-pending-payment-call`,
   merged into `main`): `20261124000000_package_part_payments_crm.sql` and `20261125000000_package_pending_payment_call.sql`
@@ -1218,6 +1218,11 @@ existing migrations, `.env*` files.
 - **Done: Process coordinator (PC) and Team follow-ups, 2026-12-04, 12:53 pm IST** (branches `step-pc-follow-ups` +
   `step-pc-journey`, fast-forwarded into `main` and pushed): `20261203100000_pc_follow_ups.sql` on production, check 45
   all true (37, 40 too); run by Claude with the owner's permission for that go-live only, after a backup
-  (`D:TechMedaackupsprod-2026-12-04-1252`). Then add the PC login in Admin → Team. From then on the owner runs
+  (`D:\Tech\Meda\backups\prod-2026-12-04-1252`). Then add the PC login in Admin → Team. From then on the owner runs
   production SQL again.
+- **Done: Reschedule presentation and age / gender on the report PDF, 2026-12-04, 4:02 pm IST** (branches
+  `step-presentation-reschedule` + `step-report-age-gender`, fast-forwarded into `main` and pushed):
+  `20261204000000_presentation_reschedule.sql` on production before the admin app, check 46 all true (25, 30 too); run
+  by Claude with the owner's permission for that go-live only, after a backup (`D:\Tech\Meda\backups\prod-2026-12-04-1601`).
+  From then on the owner runs production SQL again.
 - Next: Task 07 — polish.

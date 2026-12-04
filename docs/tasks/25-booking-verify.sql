@@ -19,6 +19,7 @@ union all
 select 'every active booking shows as Booked in the availability',
   not exists (select 1 from public.presentation_bookings b
               where b.status = 'booked'
+                and not b.marked_by_admin -- marked done by an admin for an old purchase: no slot (since 20261121800000)
                 and not exists (select 1 from public.counsellor_slots(b.counsellor_id, b.on_date, b.on_date) s
                                 where s.start_time = b.start_time and s.state = 'booked'))
 union all
