@@ -75,6 +75,7 @@ token table).
 | 53 | `20261129100000_crm_dashboard.sql` (`crm_package_progress()`) | 2026-11-30, 12:25:32 pm IST (same go-live). Check 42: 3 true, 0 false |
 | 54 | `20261130000000_session_feedback.sql` (Session feedback and the Final feedback call; wider allowed values: `calls.kind` + `final_feedback`, `calls.outcome` + `feedback_received`, `call_logs.event` + `feedback_received`; removes nothing) | 2026-11-30, 12:25:35 pm IST (same go-live). Check 43: 11 true, 0 false. Also run read-only after: 37 (20/20), 38 (12/12), 23 (19/19 with its widened Not needed line). Branch `step-session-feedback` (with `step-crm-sessions`) fast-forwarded into `main` and pushed right after (`426fe2c`) |
 | 55 | `20261203000000_remove_session_feedback.sql` (**deletes data, owner's request 2026-12-03**: removes Session feedback; drops `session_feedback` and the feedback functions, deletes Final feedback calls and their history, puts six functions and three allowed-values lists back as before). Production held 0 feedback rows, 0 Final feedback calls, 0 started packages (`docs/tasks/44-remove-session-feedback-before.sql`), so it removed no rows | 2026-12-03, 4:40:16 pm IST (run by Claude with the owner's permission for this go-live only, after the admin app from `main` `ff62aa8` was live on Vercel). Check 44: 11 true, 0 false. Also run read-only after: 39 (16/16), 40 (15/15), 41 (8/8), 42 (3/3), 37 (20/20), 38 (12/12) |
+| 56 | `20261203100000_pc_follow_ups.sql` (Process coordinator (PC) and Team follow-ups; wider allowed values, standing permission: `profiles.role` + `pc`; new read-only functions `pc_login()` and `pc_tasks()`; eight RESTRICTIVE rules `<table>_not_pc`; no new table or column; removes nothing) | 2026-12-04, 12:53:00 pm IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-04-1252`). Check 45: 9 true, 0 false. Also run read-only after: 37 (20/20), 40 (15/15). Branch `step-pc-journey` (with `step-pc-follow-ups`) fast-forwarded into `main` and pushed right after; then add the PC login in Admin → Team |
 
 ## One-time data fixes (not migrations)
 
@@ -85,12 +86,9 @@ token table).
 
 ## To paste later, in order
 
-| # | File | On staging since | Checks |
-|---|---|---|---|
-| 1 | `20261203100000_pc_follow_ups.sql` (Process coordinator (PC) and Team follow-ups. WIDER allowed values, standing permission: `profiles.role` + `pc`. New functions `pc_login()` and `pc_tasks()` (read only); eight new RESTRICTIVE rules `<table>_not_pc` that close client data for a PC login. No new table, no new column, no existing rule dropped or changed; removes nothing) | 2026-12-03 | `docs/tasks/45-pc-follow-ups-verify.sql` (9 rows) |
+Nothing waiting.
 
-Order for this one: paste the file, run the check, then deploy the admin app (the old app is not affected by the file;
-the new page shows nothing until the file has run), then add the PC login in Admin → Team.
+(`20261203100000_pc_follow_ups.sql` went live on 2026-12-04, 12:53 pm IST: row 56 above.)
 
 (`20261203000000_remove_session_feedback.sql` went live on 2026-12-03, 4:40 pm IST: row 55 above.)
 
@@ -164,6 +162,7 @@ the flow), 19 clients, 25 payments; open calls: 9 Booking and 1 Payment, all due
 
 | Date | What | Result |
 |---|---|---|
+| 2026-12-04, 12:52 pm IST | Full production backup before row 56 (`supabase/prod-readonly.ps1 -Backup`) into `D:TechMedaackupsprod-2026-12-04-1252` | full.dump (pg_dump -Fc) 1,146,140 bytes; schema.sql 680,316; data.sql 1,743,157 |
 | 2026-12-03, 4:39 pm IST | Full production backup before row 55 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-03-1639` | full.dump (pg_dump -Fc) 1,157,714 bytes; schema.sql 696,889; data.sql 1,709,199 |
 | 2026-11-30, 12:23 pm IST | Full production backup before rows 48–54 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-11-30-1223` | full.dump (pg_dump -Fc) 1,023,636 bytes; schema.sql 616,810; data.sql 1,498,927 |
 | 2026-11-30 | **Dress rehearsal** of rows 48–54 on a temporary local copy restored from that backup (never production, never staging; deleted afterwards) | Restore without error; all seven files ran without error; checks 39–43, 21, 21b, 24, 25, 26, 27, 30, 37, 38 all true; 23 had one false line that production already had (the three "Not needed" Payment calls of the 2026-11-23 fix carry a note), so that check line was widened |

@@ -1198,7 +1198,9 @@ existing migrations, `.env*` files.
   was live, check 44 all true (39–42, 37, 38 too); production had no feedback rows. Run by Claude with the owner's
   permission for that go-live only, after a backup (`D:\Tech\Meda\backups\prod-2026-12-03-1639`). From then on the
   owner runs production SQL again.
-- **Built on staging, not on production yet: Process coordinator (PC) and Team follow-ups, 2026-12-03** (branch
-  `step-pc-follow-ups`, not merged): `20261203100000_pc_follow_ups.sql` waits under "To paste later, in order"; then
-  add the PC login in Admin → Team on production.
+- **Done: Process coordinator (PC) and Team follow-ups, 2026-12-04, 12:53 pm IST** (branches `step-pc-follow-ups` +
+  `step-pc-journey`, fast-forwarded into `main` and pushed): `20261203100000_pc_follow_ups.sql` on production, check 45
+  all true (37, 40 too); run by Claude with the owner's permission for that go-live only, after a backup
+  (`D:TechMedaackupsprod-2026-12-04-1252`). Then add the PC login in Admin → Team. From then on the owner runs
+  production SQL again.
 - Next: Task 07 — polish.
