@@ -20,6 +20,7 @@
 
 import { formatAmount } from '../components/payments/amount';
 import { twelveHourText } from './availability';
+import type { PresentationMove } from './booking';
 import { paymentMethodLabel } from '../components/payments/format';
 import { CALL_EVENT_LABELS, CALL_REASON_LABELS, choiceLabel, type CallChoice, type CallEvent, type CallKind, type CallOutcome, type CallReason } from './calls';
 
@@ -150,6 +151,8 @@ export interface JourneyInput {
     booked_by_name: string | null;
     done_at: string | null;
     done_by_name: string | null;
+    /** Every reschedule, oldest first. */
+    moves?: PresentationMove[];
   } | null;
   /** The package payments this staff member sees (a coordinator: up to the handover), paid ones only. */
   packagePayments: {
@@ -366,12 +369,17 @@ export function buildJourney(input: JourneyInput, now: Date): JourneyTask[] {
 
   // 3. Booking call. Steps: presentation booked (and any cancelled booking, from the history).
   const bkCall = call('booking');
+  // The slot as first booked: before any reschedule (the first move's "from"), else the booking's own slot.
+  const moves = pres?.moves ?? [];
+  const first = moves[0];
   const bookedItem: JourneyItem[] = pres && !byAdmin
     ? [{
         at: pres.booked_at,
         kind: 'client',
         title: 'Presentation booked',
-        detail: `${pres.counsellor_name ?? 'Counsellor'} · ${input.slotLabel(pres.on_date, pres.start_time, pres.end_time)}`,
+        detail: first
+          ? `${first.from_counsellor_name ?? 'Counsellor'} · ${input.slotLabel(first.from_date, first.from_start, first.from_end)}`
+          : `${pres.counsellor_name ?? 'Counsellor'} · ${input.slotLabel(pres.on_date, pres.start_time, pres.end_time)}`,
         note: null,
         by: pres.booked_by_name,
         followUp: null,
@@ -403,17 +411,31 @@ export function buildJourney(input: JourneyInput, now: Date): JourneyTask[] {
     pres?.counsellor_name ?? null,
     null,
     presState,
-    pres?.done_at
-      ? [{
-          at: pres.done_at,
-          kind: 'client',
-          title: byAdmin ? 'Marked done by admin' : 'Marked done',
-          detail: byAdmin ? `Happened on ${input.slotLabel(pres.on_date, null, null)} · ${pres.counsellor_name ?? 'Counsellor'}` : null,
-          note: null,
-          by: pres.done_by_name,
-          followUp: null,
-        }]
-      : [],
+    [
+      // Every reschedule: "Rescheduled" · from → to · the reason · who.
+      ...moves.map((m): JourneyItem => ({
+        at: m.moved_at,
+        kind: 'system',
+        title: 'Rescheduled',
+        detail:
+          `From ${m.from_counsellor_name ?? 'Counsellor'} · ${input.slotLabel(m.from_date, m.from_start, m.from_end)}` +
+          ` to ${m.to_counsellor_name ?? 'Counsellor'} · ${input.slotLabel(m.to_date, m.to_start, m.to_end)}`,
+        note: m.reason,
+        by: m.moved_by_name,
+        followUp: null,
+      })),
+      ...(pres?.done_at
+        ? [{
+            at: pres.done_at,
+            kind: 'client' as const,
+            title: byAdmin ? 'Marked done by admin' : 'Marked done',
+            detail: byAdmin ? `Happened on ${input.slotLabel(pres.on_date, null, null)} · ${pres.counsellor_name ?? 'Counsellor'}` : null,
+            note: null,
+            by: pres.done_by_name,
+            followUp: null,
+          }]
+        : []),
+    ],
     slot
   );
   if (byAdmin) presentation.statusNote = 'Marked by admin';

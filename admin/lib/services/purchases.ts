@@ -13,7 +13,7 @@ import {
 } from '../purchases';
 import { callKind } from '../calls';
 import type { AssessmentProgress, CallChoice, CallEvent, CallKind, CallOutcome, CallReason } from '../calls';
-import type { Presentation } from '../booking';
+import type { Presentation, PresentationMove } from '../booking';
 import type { PackagePayment, PackageState } from '../package';
 import type { PaymentProvider, PaymentStatus, RefundStatus } from './payments';
 
@@ -148,7 +148,8 @@ const COLUMNS =
   'id, kind, test_code, phone, client_id, amount_paise, status, closed_reason, source, coordinator_id, paid_at, created_at, before_system, ' +
   'purchase_stages(stage, position, planned_at, done_at, status), purchase_payments(payments(created_at, status, attempt_id)), ' +
   'calls(id, kind, status, outcome, due_at, closed_at), ' +
-  'presentation_bookings(id, counsellor_id, on_date, start_time, end_time, marked_by_admin, status, booked_at, booked_by_name, done_at, done_by_name), ' +
+  'presentation_bookings(id, counsellor_id, on_date, start_time, end_time, marked_by_admin, status, booked_at, booked_by_name, done_at, done_by_name, ' +
+  'presentation_booking_moves(moved_at, moved_by_name, reason, from_counsellor_name, from_date, from_start, from_end, to_counsellor_name, to_date, to_start, to_end)), ' +
   'package_payments!package_payments_purchase_id_fkey(id, amount_paise, paid_at, provider, method, status, refund_status, counted_at, after_handover, package_purchase_id, reference, proof_url, recorded_by_name, accounts_check, price_paise, advance_paise)';
 
 /** Rows shown on the screen: purchases, open attempts and attempts closed as Not interested. */
@@ -176,7 +177,7 @@ interface RawPurchase {
   purchase_stages: StageRow[] | null;
   purchase_payments: { payments: One<{ created_at: string; status: string; attempt_id: string | null }> }[] | null;
   calls: { id: string; kind: CallKind; status: string; outcome: CallOutcome | null; due_at: string; closed_at: string | null }[] | null;
-  presentation_bookings: (Omit<Presentation, 'counsellor_name'> & { status: string })[] | null;
+  presentation_bookings: (Omit<Presentation, 'counsellor_name' | 'moves'> & { status: string; presentation_booking_moves: PresentationMove[] | null })[] | null;
   package_payments: RawPackagePayment[] | null;
 }
 
@@ -347,7 +348,7 @@ async function withNames(db: Db, raw: RawPurchase[], fullView: boolean): Promise
       open_call: open ? { id: open.id, kind: callKind(open.kind), due_at: open.due_at } : null,
       assessment_progress: progress.get(r.id) ?? 'not_started',
       presentation: booked
-        ? { id: booked.id, counsellor_id: booked.counsellor_id, counsellor_name: names.coordinator(booked.counsellor_id), on_date: booked.on_date, start_time: booked.start_time, end_time: booked.end_time, marked_by_admin: booked.marked_by_admin, booked_at: booked.booked_at, booked_by_name: booked.booked_by_name, done_at: booked.done_at, done_by_name: booked.done_by_name }
+        ? { id: booked.id, counsellor_id: booked.counsellor_id, counsellor_name: names.coordinator(booked.counsellor_id), on_date: booked.on_date, start_time: booked.start_time, end_time: booked.end_time, marked_by_admin: booked.marked_by_admin, booked_at: booked.booked_at, booked_by_name: booked.booked_by_name, done_at: booked.done_at, done_by_name: booked.done_by_name, moves: [...(booked.presentation_booking_moves ?? [])].sort((a, b) => a.moved_at.localeCompare(b.moved_at)) }
         : null,
       can_book: r.status === 'paid' && !booked && stages.some((s) => s.stage === 'assessment' && s.status === 'done'),
       can_mark_presentation_admin:

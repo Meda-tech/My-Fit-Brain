@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { AlertCircle, ArrowLeft, X } from 'lucide-react';
-import { Button, Card, Notice, Pill, cn } from '../brand';
+import { Button, Card, Notice, Pill, cn, helpTextClasses, inputClasses, labelClasses } from '../brand';
 import { dayLabel, slotRange } from '../../lib/availability';
-import { presentationLabel, type FreeDay } from '../../lib/booking';
-import { bookPresentationAction, freeSlotsAction } from '../../app/tasks/booking-actions';
+import { RESCHEDULE_REASON_MAX, RESCHEDULE_REASON_MIN, presentationLabel, type FreeDay } from '../../lib/booking';
+import { bookPresentationAction, freeSlotsAction, reschedulePresentationAction } from '../../app/tasks/booking-actions';
 import { Portal } from '../Portal';
 
 interface Picked {
@@ -21,18 +21,24 @@ interface Picked {
 // slots are marked Preferred; the third can be picked too, no reason needed.
 // Pick a slot → confirm (client, assessment, counsellor, date and time) → booked. The database refuses a slot that
 // someone else booked meanwhile.
+// With `reschedule` (owner, 2026-12-04; the client's coordinator and super admins, never a counsellor) the same picker
+// moves a booked presentation: it shows the current time, and the confirm step asks why (required). The old slot is
+// free again at once.
 export function BookPresentationButton({
   purchaseId,
   clientLabel,
   testName,
   variant = 'secondary',
   className,
+  reschedule,
 }: {
   purchaseId: string;
   clientLabel: string;
   testName: string;
   variant?: 'primary' | 'secondary';
   className?: string;
+  /** Reschedule this booking instead of booking a new one. */
+  reschedule?: { bookingId: string; currentLabel: string };
 }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -40,6 +46,7 @@ export function BookPresentationButton({
   const [picked, setPicked] = useState<Picked | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reason, setReason] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -52,6 +59,7 @@ export function BookPresentationButton({
 
   const start = async () => {
     setPicked(null);
+    setReason('');
     setOpen(true);
     await load();
   };
@@ -60,10 +68,15 @@ export function BookPresentationButton({
     if (!picked) return;
     setSaving(true);
     setError(null);
-    const res = await bookPresentationAction({ purchaseId, counsellorId: picked.counsellorId, date: picked.date, start: picked.start });
+    const slot = { counsellorId: picked.counsellorId, date: picked.date, start: picked.start };
+    const res = reschedule
+      ? await reschedulePresentationAction({ bookingId: reschedule.bookingId, reason, ...slot })
+      : await bookPresentationAction({ purchaseId, ...slot });
     setSaving(false);
     if (!res.success) {
-      setError(res.error ?? 'The presentation could not be booked.');
+      setError(res.error ?? (reschedule ? 'The presentation could not be rescheduled.' : 'The presentation could not be booked.'));
+      // A wrong reason keeps the picked slot; anything else may mean the slot has gone.
+      if (reschedule && res.error?.startsWith('Write the reason')) return;
       // The slot may have gone: show the list again, fresh.
       setPicked(null);
       await load();
@@ -75,7 +88,7 @@ export function BookPresentationButton({
   return (
     <>
       <Button variant={variant} size="sm" onClick={start} className={cn('whitespace-nowrap', className)}>
-        Book presentation
+        {reschedule ? 'Reschedule' : 'Book presentation'}
       </Button>
 
       {open && (
@@ -90,7 +103,13 @@ export function BookPresentationButton({
               <div className="flex items-start justify-between gap-3 border-b border-sand px-5 py-4">
                 <div className="min-w-0">
                   <h2 id={`book-${purchaseId}`} className="m-0 text-[22px] font-semibold leading-[1.3] text-teal">
-                    {picked ? 'Confirm the presentation' : 'Book presentation'}
+                    {reschedule
+                      ? picked
+                        ? 'Confirm the new time'
+                        : 'Reschedule presentation'
+                      : picked
+                        ? 'Confirm the presentation'
+                        : 'Book presentation'}
                   </h2>
                   <p className="m-0 text-[14px] text-ink-muted">
                     {clientLabel} · {testName}
@@ -114,26 +133,55 @@ export function BookPresentationButton({
                 )}
 
                 {picked ? (
-                  <dl className="m-0 grid gap-2 text-[15px]">
-                    {[
-                      ['Client', clientLabel],
-                      ['Assessment', testName],
-                      ['Counsellor', picked.counsellorName],
-                      ['Date and time', presentationLabel(picked.date, picked.start, picked.end)],
-                    ].map(([k, v]) => (
-                      <div key={k} className="flex justify-between gap-4 border-b border-sand pb-2 last:border-0">
-                        <dt className="text-ink-muted">{k}</dt>
-                        <dd className="m-0 text-right font-medium text-ink">{v}</dd>
+                  <div className="grid gap-4">
+                    <dl className="m-0 grid gap-2 text-[15px]">
+                      {[
+                        ['Client', clientLabel],
+                        ['Assessment', testName],
+                        ...(reschedule ? [['Now', reschedule.currentLabel]] : []),
+                        [reschedule ? 'New counsellor' : 'Counsellor', picked.counsellorName],
+                        [reschedule ? 'New date and time' : 'Date and time', presentationLabel(picked.date, picked.start, picked.end)],
+                      ].map(([k, v]) => (
+                        <div key={k} className="flex justify-between gap-4 border-b border-sand pb-2 last:border-0">
+                          <dt className="text-ink-muted">{k}</dt>
+                          <dd className={cn('m-0 text-right font-medium', k === 'Now' ? 'text-ink-muted line-through' : 'text-ink')}>{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {reschedule && (
+                      <div>
+                        <label htmlFor={`resched-${reschedule.bookingId}`} className={labelClasses}>
+                          Why reschedule?
+                        </label>
+                        <textarea
+                          id={`resched-${reschedule.bookingId}`}
+                          rows={2}
+                          required
+                          minLength={RESCHEDULE_REASON_MIN}
+                          maxLength={RESCHEDULE_REASON_MAX}
+                          value={reason}
+                          onChange={(e) => setReason(e.target.value)}
+                          placeholder="For example: client asked for another time"
+                          className={cn(inputClasses, 'py-2.5')}
+                        />
+                        <p className={helpTextClasses}>The old slot becomes free at once. The counsellor sees the new time.</p>
                       </div>
-                    ))}
-                  </dl>
+                    )}
+                  </div>
                 ) : loading ? (
                   <p className="m-0 text-ink-muted">Loading free slots…</p>
                 ) : days.length === 0 ? (
                   <p className="m-0 text-ink-muted">No free slots in the next 3 working days. Ask a super admin to add availability.</p>
                 ) : (
                   <>
-                  <p className="m-0 mb-4 text-[14px] text-ink-muted">Free slots in the next 3 working days.</p>
+                  {reschedule && (
+                    <p className="m-0 mb-2 text-[15px] text-ink">
+                      Now: <span className="font-semibold">{reschedule.currentLabel}</span>
+                    </p>
+                  )}
+                  <p className="m-0 mb-4 text-[14px] text-ink-muted">
+                    {reschedule ? 'Pick the new time. ' : ''}Free slots in the next 3 working days.
+                  </p>
                   <ol className="m-0 grid list-none gap-5 p-0">
                     {days.map((d) => (
                       <li key={d.date}>
@@ -176,8 +224,13 @@ export function BookPresentationButton({
                     <ArrowLeft size={16} strokeWidth={2} aria-hidden />
                     Other slot
                   </Button>
-                  <Button onClick={confirm} loading={saving} loadingText="Booking...">
-                    Book
+                  <Button
+                    onClick={confirm}
+                    loading={saving}
+                    loadingText={reschedule ? 'Rescheduling...' : 'Booking...'}
+                    disabled={!!reschedule && reason.trim().length < RESCHEDULE_REASON_MIN}
+                  >
+                    {reschedule ? 'Reschedule' : 'Book'}
                   </Button>
                 </div>
               )}

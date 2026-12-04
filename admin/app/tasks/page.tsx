@@ -145,7 +145,7 @@ export default async function TasksPage({
         </Card>
       )}
 
-      {open && <PurchasePanel purchase={open} closeHref={tasksHref(staffId, show)} now={now} canCancelBooking={superAdmin} />}
+      {open && <PurchasePanel purchase={open} closeHref={tasksHref(staffId, show)} now={now} canCancelBooking={superAdmin} canReschedule={superAdmin || profile.role === 'coordinator'} />}
     </AdminShell>
   );
 }
@@ -204,7 +204,18 @@ function UnmarkedList({ rows }: { rows: PresentationRow[] }) {
                 </p>
                 <p className="m-0 text-[13px] text-ink-muted">Coordinator: {r.coordinator_name ?? 'None yet'}</p>
               </div>
-              <PresentationDoneButton bookingId={r.id} summary={`${client} · ${presentationLabel(r.on_date, r.start_time, r.end_time)}`} />
+              <div className="flex flex-wrap gap-2 sm:justify-end">
+                <PresentationDoneButton bookingId={r.id} summary={`${client} · ${presentationLabel(r.on_date, r.start_time, r.end_time)}`} />
+                <BookPresentationButton
+                  purchaseId={r.purchase_id}
+                  clientLabel={client}
+                  testName={r.test_name}
+                  reschedule={{
+                    bookingId: r.id,
+                    currentLabel: `${r.counsellor_name ?? 'Counsellor'} · ${presentationLabel(r.on_date, r.start_time, r.end_time)}`,
+                  }}
+                />
+              </div>
             </li>
           );
         })}

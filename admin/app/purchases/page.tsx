@@ -317,7 +317,7 @@ export default async function PurchasesPage({
         )}
       </Card>
 
-      {open && <PurchasePanel purchase={open} closeHref={href({ page })} now={now} canCancelBooking={profile.role === 'super_admin'} />}
+      {open && <PurchasePanel purchase={open} closeHref={href({ page })} now={now} canCancelBooking={profile.role === 'super_admin'} canReschedule={superAdmin || coordinator} />}
     </AdminShell>
   );
 }

@@ -62,7 +62,27 @@ export interface Presentation {
   /** Report presentation done (step 5): when and by whom. */
   done_at: string | null;
   done_by_name: string | null;
+  /** Every reschedule, oldest first (presentation_booking_moves). */
+  moves?: PresentationMove[];
+}
+
+/** One reschedule of a report presentation: from, to, why, who and when (names as they were). */
+export interface PresentationMove {
+  moved_at: string;
+  moved_by_name: string | null;
+  reason: string;
+  from_counsellor_name: string | null;
+  from_date: string;
+  from_start: string;
+  from_end: string;
+  to_counsellor_name: string | null;
+  to_date: string;
+  to_start: string;
+  to_end: string;
 }
 
 export const CANCEL_REASON_MIN = 3;
 export const CANCEL_REASON_MAX = 300;
+/** Reschedule presentation: the reason, same length as for a cancel (the database checks it again). */
+export const RESCHEDULE_REASON_MIN = 3;
+export const RESCHEDULE_REASON_MAX = 300;

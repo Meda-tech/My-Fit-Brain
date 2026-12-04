@@ -2,7 +2,16 @@ import { createClient } from '../supabase/server';
 import { createAdminClient } from '../supabase/admin';
 import { requireStaff } from '../auth';
 import { istToday } from '../availability';
-import { BOOKING_DAYS_AHEAD, CANCEL_REASON_MAX, CANCEL_REASON_MIN, groupFreeSlots, type FreeDay, type FreeSlotRow } from '../booking';
+import {
+  BOOKING_DAYS_AHEAD,
+  CANCEL_REASON_MAX,
+  CANCEL_REASON_MIN,
+  RESCHEDULE_REASON_MAX,
+  RESCHEDULE_REASON_MIN,
+  groupFreeSlots,
+  type FreeDay,
+  type FreeSlotRow,
+} from '../booking';
 import { canViewPurchases, nameLookup } from './purchases';
 
 // Book presentation (step 4). Coordinators book for their own clients, super admins for anyone; only super admins
@@ -75,6 +84,64 @@ export async function bookPresentation(input: BookInput): Promise<{ success: boo
     const known = BOOK_MESSAGES.find((m) => error.message.includes(m));
     if (!known) console.error('presentation_book failed:', error.message);
     return { success: false, error: known ?? 'The presentation could not be booked. Please try again.' };
+  }
+  return { success: true };
+}
+
+const RESCHEDULE_MESSAGES = [
+  'Only coordinators and super admins can reschedule a presentation.',
+  'Write the reason (3 to 300 characters).',
+  'This booking was not found.',
+  "Only this client's coordinator can reschedule their presentation.",
+  'This booking was cancelled.',
+  'This presentation was already marked done. It cannot be rescheduled.',
+  'Only a paid purchase can be rescheduled.',
+  'Choose an active counsellor.',
+  'Pick a slot.',
+  'Pick a different slot.',
+  'Pick a slot in the next 3 working days.',
+  'This slot is no longer free. Pick another.',
+  'This slot has already started. Pick a later one.',
+  'This slot was just booked by someone else. Pick another.',
+];
+
+export interface RescheduleInput {
+  bookingId: string;
+  counsellorId: string;
+  date: string;
+  start: string;
+  reason: string;
+}
+
+/**
+ * Reschedule presentation (owner, 2026-12-04): the client's coordinator and super admins, never a counsellor. A booked
+ * presentation that is not marked done moves to another free slot (same window as booking), with a reason. The
+ * database checks every rule again and keeps the history.
+ */
+export async function reschedulePresentation(input: RescheduleInput): Promise<{ success: boolean; error?: string }> {
+  const { profile } = await requireStaff();
+  if (profile.role !== 'super_admin' && profile.role !== 'coordinator') return { success: false, error: RESCHEDULE_MESSAGES[0] };
+  if (!DATE.test(input.date) || !TIME.test(input.start)) return { success: false, error: 'Pick a slot.' };
+  const reason = input.reason.trim();
+  if (reason.length < RESCHEDULE_REASON_MIN || reason.length > RESCHEDULE_REASON_MAX) return { success: false, error: RESCHEDULE_MESSAGES[1] };
+
+  // A coordinator must see the booking (their own client) under RLS before anything is written.
+  const db = await createClient();
+  const { data: visible } = await db.from('presentation_bookings').select('id').eq('id', input.bookingId).maybeSingle();
+  if (!visible) return { success: false, error: 'This booking was not found.' };
+
+  const { error } = await createAdminClient().rpc('presentation_reschedule', {
+    p_booking: input.bookingId,
+    p_counsellor: input.counsellorId,
+    p_date: input.date,
+    p_start: input.start,
+    p_reason: reason,
+    p_by: profile.id,
+  });
+  if (error) {
+    const known = RESCHEDULE_MESSAGES.find((m) => error.message.includes(m));
+    if (!known) console.error('presentation_reschedule failed:', error.message);
+    return { success: false, error: known ?? 'The presentation could not be rescheduled. Please try again.' };
   }
   return { success: true };
 }

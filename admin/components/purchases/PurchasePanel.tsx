@@ -143,12 +143,15 @@ export function PurchasePanel({
   closeHref,
   now,
   canCancelBooking = false,
+  canReschedule = false,
 }: {
   purchase: PurchaseDetail;
   closeHref: string;
   now: Date;
   /** Super admins: Cancel booking (with a reason) and Report presentation done at any time. */
   canCancelBooking?: boolean;
+  /** The client's coordinator and super admins: Reschedule a booked presentation (never a counsellor). */
+  canReschedule?: boolean;
 }) {
   const clientLabel = p.client_name ?? p.phone;
   const tasks = buildJourney(
@@ -204,14 +207,27 @@ export function PurchasePanel({
         </>
       ) : null,
     presentation:
-      p.presentation && !p.presentation.done_at && canCancelBooking ? (
+      p.presentation && !p.presentation.done_at && (canCancelBooking || canReschedule) ? (
         <>
-          <PresentationDoneButton
-            bookingId={p.presentation.id}
-            summary={`${clientLabel} · ${presentationLabel(p.presentation.on_date, p.presentation.start_time, p.presentation.end_time)}`}
-            variant={main('presentation')}
-          />
-          <CancelBookingButton bookingId={p.presentation.id} />
+          {canCancelBooking && (
+            <PresentationDoneButton
+              bookingId={p.presentation.id}
+              summary={`${clientLabel} · ${presentationLabel(p.presentation.on_date, p.presentation.start_time, p.presentation.end_time)}`}
+              variant={main('presentation')}
+            />
+          )}
+          {canReschedule && p.status === 'paid' && !p.presentation.marked_by_admin && (
+            <BookPresentationButton
+              purchaseId={p.id}
+              clientLabel={clientLabel}
+              testName={p.test_name}
+              reschedule={{
+                bookingId: p.presentation.id,
+                currentLabel: `${p.presentation.counsellor_name ?? 'Counsellor'} · ${presentationLabel(p.presentation.on_date, p.presentation.start_time, p.presentation.end_time)}`,
+              }}
+            />
+          )}
+          {canCancelBooking && <CancelBookingButton bookingId={p.presentation.id} />}
         </>
       ) : p.can_mark_presentation_admin && canCancelBooking ? (
         // An old purchase whose presentation already happened outside the system: a super admin marks it done,

@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { bookPresentation, cancelBooking, freeSlots, type BookInput } from '../../lib/services/booking';
+import { bookPresentation, cancelBooking, freeSlots, reschedulePresentation, type BookInput, type RescheduleInput } from '../../lib/services/booking';
 import type { FreeDay } from '../../lib/booking';
 
 export async function freeSlotsAction(): Promise<{ days: FreeDay[]; error?: string }> {
@@ -21,6 +21,16 @@ function refresh() {
 export async function bookPresentationAction(input: BookInput): Promise<{ success: boolean; error?: string }> {
   const result = await bookPresentation(input);
   if (result.success) refresh();
+  return result;
+}
+
+export async function reschedulePresentationAction(input: RescheduleInput): Promise<{ success: boolean; error?: string }> {
+  const result = await reschedulePresentation(input);
+  if (result.success) {
+    refresh();
+    revalidatePath('/presentations');
+    revalidatePath('/follow-ups');
+  }
   return result;
 }
 

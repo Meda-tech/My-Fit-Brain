@@ -352,3 +352,47 @@ describe('journey: tries after paying (owner, 2026-11-23)', () => {
     expect(extra[0]).toMatchObject({ status: 'not_needed', notNeeded: { what: 'had already paid for this assessment', at: '2026-11-23T06:00:00Z' } });
   });
 });
+
+describe('journey: a rescheduled presentation (owner, 2026-12-04)', () => {
+  const move = (over: Partial<NonNullable<NonNullable<JourneyInput['presentation']>['moves']>[number]>) => ({
+    moved_at: '2026-11-24T06:00:00Z', moved_by_name: 'Test Coordinator', reason: 'Client is travelling',
+    from_counsellor_name: 'Test Counsellor', from_date: '2026-11-25', from_start: '10:00:00', from_end: '10:30:00',
+    to_counsellor_name: 'Test Counsellor', to_date: '2026-11-26', to_start: '11:00:00', to_end: '11:30:00',
+    ...over,
+  });
+  const j = buildJourney(
+    {
+      ...base,
+      status: 'paid',
+      payments: [{ status: 'paid', provider: 'offline', method: 'upi', amount_paise: 350000, currency: 'INR', paid_at: '2026-11-20T07:00:00Z', created_at: '2026-11-20T07:00:00Z',
+        refund_status: null, recorded_by_name: 'Test Coordinator', attempt: { started_at: '2026-11-20T08:00:00Z', completed_at: '2026-11-20T09:00:00Z' } }],
+      calls: [{ id: 'b', kind: 'booking', status: 'closed', outcome: 'booked', due_at: '2026-11-20T11:00:00Z', closed_at: '2026-11-20T10:00:00Z', closed_note: null, prior_calls: 0, logs: [] }],
+      presentation: {
+        counsellor_name: 'Second Counsellor', on_date: '2026-11-27', start_time: '12:00:00', end_time: '12:30:00',
+        booked_at: '2026-11-20T10:00:00Z', booked_by_name: 'Test Coordinator', done_at: null, done_by_name: null,
+        moves: [
+          move({}),
+          move({ moved_at: '2026-11-25T05:00:00Z', moved_by_name: 'Test Super Admin', reason: 'Counsellor on leave',
+            from_date: '2026-11-26', from_start: '11:00:00', from_end: '11:30:00',
+            to_counsellor_name: 'Second Counsellor', to_date: '2026-11-27', to_start: '12:00:00', to_end: '12:30:00' }),
+        ],
+      },
+      packagePayments: [],
+    },
+    NOW
+  );
+  const booking = j.find((t) => t.key === 'booking')!;
+  const pres = j.find((t) => t.key === 'presentation')!;
+
+  it('"Presentation booked" keeps the slot first booked; the presentation plans the new slot with its counsellor', () => {
+    expect(booking.items).toEqual([expect.objectContaining({ title: 'Presentation booked', detail: 'Test Counsellor · 2026-11-25 10:00' })]);
+    expect(pres).toMatchObject({ status: 'open', who: 'Second Counsellor', plannedLabel: '2026-11-27 12:00', late: false });
+  });
+
+  it('every reschedule is a line under the presentation: from → to, the reason, who', () => {
+    expect(pres.items).toEqual([
+      expect.objectContaining({ title: 'Rescheduled', detail: 'From Test Counsellor · 2026-11-25 10:00 to Test Counsellor · 2026-11-26 11:00', note: 'Client is travelling', by: 'Test Coordinator' }),
+      expect.objectContaining({ title: 'Rescheduled', detail: 'From Test Counsellor · 2026-11-26 11:00 to Second Counsellor · 2026-11-27 12:00', note: 'Counsellor on leave', by: 'Test Super Admin' }),
+    ]);
+  });
+});
