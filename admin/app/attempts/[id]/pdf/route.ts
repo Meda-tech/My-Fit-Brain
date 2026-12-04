@@ -23,7 +23,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   let pdf: Buffer;
   try {
-    const element = createElement(ReportPdf, { report, conclusion: detail.conclusion?.body ?? null }) as unknown as ReactElement<DocumentProps>;
+    const element = createElement(ReportPdf, {
+      report,
+      conclusion: detail.conclusion?.body ?? null,
+      client: { age: detail.clientAge, gender: detail.clientGender },
+    }) as unknown as ReactElement<DocumentProps>;
     pdf = await renderToBuffer(element);
   } catch (err) {
     // Shows in the deployment's function logs (Vercel → project → Logs).

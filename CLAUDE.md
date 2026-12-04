@@ -931,7 +931,10 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
 - Report PDFs are never stored: built on request by `admin/app/attempts/[id]/pdf/route.ts` with
   `@react-pdf/renderer` from the stored report, `Cache-Control: no-store`, file name = report ID. Six parts
   (cover · snapshot · plan · what sessions will work on · next step · overall summary & suggested support
-  plan = the saved counsellor's conclusion, in English; empty parts left out), layout per
+  plan = the saved counsellor's conclusion, in English; empty parts left out). The cover's Prepared for shows the
+  name with "Age 30 · Female" under it (owner, 2026-12-04): read from the client record at download
+  (`clients.age`, `clients.gender`, as given at registration), not stored in the report; "Prefer not to say" and
+  missing values are left out (`clientDetailsLine()` in `admin/lib/report-pdf/client-line.ts`). Layout per
   `brand/MFB_Assessment_Report_Template_A4.pdf` in `admin/lib/report-pdf/`. Colours from
   `brand/mfb-tokens.json`, fonts from `admin/app/fonts`, logos from `admin/assets/report-pdf/`. Hindi PDFs
   use `NotoSansDevanagari-Regular.ttf` / `-Bold.ttf` (static, OFL, licence beside them) in `admin/app/fonts/`

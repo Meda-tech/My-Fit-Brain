@@ -42,6 +42,9 @@ export interface AttemptAlert {
 export interface AttemptDetail {
   attempt: AttemptListRow;
   clientName: string | null;
+  /** Age and gender as given at registration (printed under the name on the report PDF). */
+  clientAge: number | null;
+  clientGender: string | null;
   alerts: AttemptAlert[];
   /** Report roles only; null for coordinators. */
   answers: Answers | null;
@@ -92,10 +95,10 @@ export async function getAttemptDetail(id: string): Promise<AttemptDetail | null
   const { profile } = await requireStaff();
   const withReport = canViewReports(profile.role);
   const supabase = await createClient();
-  const { data, error } = await supabase.from('attempts').select(`${ATTEMPT_COLUMNS}, clients(full_name)`).eq('id', id).maybeSingle();
+  const { data, error } = await supabase.from('attempts').select(`${ATTEMPT_COLUMNS}, clients(full_name, age, gender)`).eq('id', id).maybeSingle();
   if (error) throw new Error(`Could not read assessment: ${error.message}`);
   if (!data) return null;
-  const raw = data as unknown as RawAttempt & { clients?: { full_name?: string | null } | null };
+  const raw = data as unknown as RawAttempt & { clients?: { full_name?: string | null; age?: number | null; gender?: string | null } | null };
 
   const none = { data: null, error: null };
   const [answers, alerts, result, version, details, conclusion] = await Promise.all([
@@ -123,6 +126,8 @@ export async function getAttemptDetail(id: string): Promise<AttemptDetail | null
   return {
     attempt: toRow(attempt),
     clientName: clients?.full_name ?? null,
+    clientAge: clients?.age ?? null,
+    clientGender: clients?.gender ?? null,
     alerts: (alerts.data ?? []) as AttemptAlert[],
     answers: withReport ? Object.fromEntries(((answers.data ?? []) as { question_id: string; option_ids: string[] }[]).map((a) => [a.question_id, a.option_ids])) : null,
     result: ((result.data as { result?: Result } | null)?.result as Result | undefined) ?? null,

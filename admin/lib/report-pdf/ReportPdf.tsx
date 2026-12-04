@@ -3,9 +3,10 @@ import { Document, Font, Image, Page, StyleSheet, Text, View } from '@react-pdf/
 import type { Report } from '@mfb/questionnaire';
 import { colour, pdfAssets } from './assets';
 import { CONCLUSION_PDF_HEADING, conclusionBlocks } from '../conclusion';
+import { clientDetailsLine } from './client-line';
 
 // The report PDF, laid out on brand/MFB_Assessment_Report_Template_A4.pdf: a cover page (endorsed logo,
-// bindu dot, title, Prepared for / Date / Report ID, founder seal, teal disclaimer band) and content
+// bindu dot, title, Prepared for (the name, with age and gender under it) / Date / Report ID, founder seal, teal disclaimer band) and content
 // pages (logo header, numbered teal sections, mist cards with bars, "Space to speak." footer). Five
 // parts, the same for every questionnaire; parts with no content are left out. Every sentence comes
 // from the stored report, except the last part, "Overall Summary & Suggested Support Plan": the
@@ -69,6 +70,7 @@ const s = StyleSheet.create({
   field: { borderBottomWidth: 1, borderBottomColor: colour.sand, paddingBottom: 9, marginBottom: 18 },
   fieldLabel: { fontSize: 8.5, letterSpacing: 1, color: colour['ink-muted'], marginBottom: 5 },
   fieldValue: { fontSize: 12, color: colour.ink },
+  fieldSub: { marginTop: 4, fontSize: 10, color: colour['ink-soft'] },
   seal: { position: 'absolute', right: M - 6, top: 486, width: 134, height: 134 },
   band: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 96, backgroundColor: colour.teal, paddingHorizontal: M, paddingTop: 24 },
   bandText: { fontSize: 8.5, lineHeight: 1.6, color: colour.white, maxWidth: 440 },
@@ -116,9 +118,11 @@ export interface ReportPdfProps {
   report: Report;
   /** The counsellor's saved conclusion (plain text), printed last; null = part left out. */
   conclusion?: string | null;
+  /** Age and gender as given at registration, printed under the name on the cover (owner, 2026-12-04). */
+  client?: { age: number | null; gender: string | null };
 }
 
-export function ReportPdf({ report: r, conclusion }: ReportPdfProps) {
+export function ReportPdf({ report: r, conclusion, client }: ReportPdfProps) {
   registerFonts();
   const { logo, fonts } = pdfAssets();
   const lang = r.lang;
@@ -241,7 +245,7 @@ export function ReportPdf({ report: r, conclusion }: ReportPdfProps) {
           <Text style={[s.coverDesigned, body]}>{r.designedBy}</Text>
         </View>
         <View style={s.fields}>
-          <Field label={t.preparedFor} value={r.clientName} font={bodyFont} />
+          <Field label={t.preparedFor} value={r.clientName} sub={clientDetailsLine(client?.age, client?.gender, lang)} font={bodyFont} />
           <Field label={t.date} value={date} font={bodyFont} />
           <Field label={t.reportId} value={r.reportId} font="DM Sans" />
         </View>
@@ -285,11 +289,12 @@ export function ReportPdf({ report: r, conclusion }: ReportPdfProps) {
   );
 }
 
-function Field({ label, value, font }: { label: string; value: string; font: string | string[] }) {
+function Field({ label, value, sub, font }: { label: string; value: string; sub?: string | null; font: string | string[] }) {
   return (
     <View style={s.field}>
       <Text style={[s.fieldLabel, { fontFamily: font }]}>{label}</Text>
       <Text style={[s.fieldValue, { fontFamily: font }]}>{value}</Text>
+      {sub && <Text style={[s.fieldSub, { fontFamily: font }]}>{sub}</Text>}
     </View>
   );
 }
