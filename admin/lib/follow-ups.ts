@@ -263,28 +263,15 @@ export function followTotals(people: FollowPerson[]): FollowTotals {
   };
 }
 
-// --- The page's filters ---------------------------------------------------------------------------------------------
-
-export type FollowShow = 'late' | 'today' | 'upcoming' | 'all';
-export const FOLLOW_SHOWS: readonly FollowShow[] = ['late', 'today', 'upcoming', 'all'];
-export const FOLLOW_SHOW_LABELS: Record<FollowShow, string> = {
-  late: 'Late',
-  today: 'Due today',
-  upcoming: 'Upcoming',
-  all: 'All open',
-};
-export function isFollowShow(v: unknown): v is FollowShow {
-  return typeof v === 'string' && (FOLLOW_SHOWS as readonly string[]).includes(v);
-}
+// --- The page's address ---------------------------------------------------------------------------------------------
 
 /**
- * The Team follow-ups address for a team, a list, a person and an open task's journey (the defaults, all team · late ·
- * everyone · nothing open, are left out).
+ * The Team follow-ups address for a team, a person and an open task's journey (the defaults, whole team · everyone ·
+ * nothing open, are left out). The page lists late tasks only (owner, 2026-12-04: no Late / Due today / Upcoming filter).
  */
-export function followUpsHref(f: { team?: FollowTeam | ''; show?: FollowShow; person?: string; open?: string }): string {
+export function followUpsHref(f: { team?: FollowTeam | ''; person?: string; open?: string }): string {
   const q = new URLSearchParams();
   if (f.team) q.set('team', f.team);
-  if (f.show && f.show !== 'late') q.set('show', f.show);
   if (f.person) q.set('person', f.person);
   if (f.open) q.set('open', f.open);
   return q.size ? `/follow-ups?${q}` : '/follow-ups';

@@ -791,12 +791,12 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   - CRM: open Welcome, Reminder, Session booking and Instalment calls that already show in My tasks;
   - counsellors: report presentations booked and not marked done, and package sessions booked and not marked done
     (due = the END of the slot).
-- Admin → **Team follow-ups** (`/follow-ups?team=&show=&person=`; the PC and super admins, `canViewFollowUps()` in
-  `admin/lib/services/follow-ups.ts`): four tiles (Late now · People late "n of m" · Longest late · Due today), a team
+- Admin → **Team follow-ups** (`/follow-ups?team=&person=`; the PC and super admins, `canViewFollowUps()` in
+  `admin/lib/services/follow-ups.ts`): three tiles (Late now · People late "n of m" · Longest late), a team
   switch (underlined tabs: Whole team · Coordinators · CRM · Counsellors, each with its late count; "All" on phones), a **Team** list of every active member
-  (late count with a bar, or "On time"; most late first; a tap filters to that person), and the tasks grouped by
-  person with a **Show** filter (light chips, never the same look as the team tabs): **Late** (default) · Due today ·
-  Upcoming · All open; a picked person shows as an "Only <name> ×" chip. Each task: what it is, the client's name and
+  (late count with a bar, or "On time"; most late first; a tap filters to that person), and **Late tasks**: every late
+  task, grouped by person. **No Late / Due today / Upcoming / All open filter** (owner, 2026-12-04: "as simple as
+  possible"); a picked person shows as an "Only <name> ×" chip. Each task: what it is, the client's name and
   "Mobile ending 4521", one
   context line ("No call made yet" / "2 calls made · last: Not picked / Call later, 2 Dec, 4:10 pm" / the slot ·
   "not marked done"), and how late it is in words with "was due …". A task with no owner (a package waiting for a

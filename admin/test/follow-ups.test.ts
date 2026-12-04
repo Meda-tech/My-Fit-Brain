@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FOLLOW_SHOWS,
-  FOLLOW_SHOW_LABELS,
   FOLLOW_TEAMS,
   FOLLOW_TEAM_LABELS,
   FOLLOW_JOURNEY_TITLES,
@@ -15,7 +13,6 @@ import {
   followTotals,
   followUpsHref,
   initials,
-  isFollowShow,
   isFollowTeam,
   lateLevel,
   lateSpan,
@@ -254,17 +251,13 @@ describe('who has what', () => {
 describe('filters', () => {
   it('labels and guards', () => {
     expect(FOLLOW_TEAMS.map((t) => FOLLOW_TEAM_LABELS[t])).toEqual(['Coordinators', 'CRM', 'Counsellors']);
-    expect(FOLLOW_SHOWS.map((s) => FOLLOW_SHOW_LABELS[s])).toEqual(['Late', 'Due today', 'Upcoming', 'All open']);
     expect(isFollowTeam('crm')).toBe(true);
     expect(isFollowTeam('pc')).toBe(false);
-    expect(isFollowShow('today')).toBe(true);
-    expect(isFollowShow('x')).toBe(false);
   });
 
   it('addresses leave the defaults out', () => {
     expect(followUpsHref({})).toBe('/follow-ups');
-    expect(followUpsHref({ show: 'late' })).toBe('/follow-ups');
-    expect(followUpsHref({ team: 'crm', show: 'today', person: 'abc' })).toBe('/follow-ups?team=crm&show=today&person=abc');
+    expect(followUpsHref({ team: 'crm', person: 'abc' })).toBe('/follow-ups?team=crm&person=abc');
     expect(followUpsHref({ open: 'call:1' })).toBe('/follow-ups?open=call%3A1');
   });
 });
