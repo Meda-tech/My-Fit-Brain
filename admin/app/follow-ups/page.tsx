@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
-import { AlarmClock, CalendarClock, CheckCircle2, ChevronRight, Hourglass, Users, type LucideIcon } from 'lucide-react';
+import { AlarmClock, CalendarClock, Check, CheckCircle2, ChevronRight, Hourglass, Users, X, type LucideIcon } from 'lucide-react';
 import { requireStaff } from '../../lib/auth';
 import { AdminShell } from '../../components/AdminShell';
 import { PageHeader } from '../../components/PageHeader';
@@ -18,7 +18,6 @@ import {
   followClientName,
   followContext,
   followKindLabel,
-  followPhoneEnd,
   followPeople,
   followTotals,
   followUpsHref,
@@ -125,8 +124,9 @@ export default async function FollowUpsPage({
         <Tile icon={CalendarClock} label="Due today" value={String(totals.today)} note="still on time" />
       </div>
 
-      {/* The team switch: the count is the late tasks of that team */}
-      <nav aria-label="Team" className="mb-5 flex w-full flex-wrap gap-1 rounded-3xl border border-sand bg-white p-1 sm:w-fit sm:rounded-full">
+      {/* The team switch (which part of the team): underlined tabs, so it never looks like the "Show" filter below.
+          The number next to a team is its late tasks, with the late icon. */}
+      <nav aria-label="Team" className="-mx-4 mb-5 flex overflow-x-auto border-b border-sand px-2 sm:mx-0 sm:gap-1 sm:px-0">
         {(['', ...FOLLOW_TEAMS] as const).map((t) => {
           const late = everyone.filter((p) => !t || p.team === t).reduce((n, p) => n + p.late, 0);
           const current = t === team;
@@ -137,15 +137,29 @@ export default async function FollowUpsPage({
               scroll={false}
               aria-current={current ? 'page' : undefined}
               className={cn(
-                'flex min-h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 text-[14px] font-semibold sm:flex-none',
-                current ? 'bg-teal text-white' : 'text-ink-soft hover:bg-mist hover:text-teal'
+                '-mb-px flex min-h-12 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] px-2.5 text-[14px] font-semibold sm:gap-2 sm:px-4 sm:text-[15px]',
+                current ? 'border-teal text-teal' : 'border-transparent text-ink-soft hover:border-sand hover:text-teal'
               )}
             >
-              {t ? FOLLOW_TEAM_LABELS[t] : 'Whole team'}
-              <span className={cn('rounded-full px-1.5 text-[12px] leading-5', current ? 'bg-white/20 text-white' : 'bg-cream text-ink-muted')}>
-                {late}
-                <span className="sr-only"> late</span>
-              </span>
+              {t ? (
+                FOLLOW_TEAM_LABELS[t]
+              ) : (
+                <>
+                  <span className="sm:hidden">All</span>
+                  <span className="hidden sm:inline">Whole team</span>
+                </>
+              )}
+              {late > 0 ? (
+                <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-coral-deep">
+                  <AlarmClock size={13} strokeWidth={2} aria-hidden className="hidden sm:block" />
+                  {late}
+                  <span className="sr-only"> late</span>
+                </span>
+              ) : (
+                <span className="text-[13px] font-medium text-ink-muted">
+                  0<span className="sr-only"> late</span>
+                </span>
+              )}
             </Link>
           );
         })}
@@ -156,7 +170,7 @@ export default async function FollowUpsPage({
         <Card className="overflow-hidden xl:sticky xl:top-6">
           <div className="border-b border-sand px-4 py-3 sm:px-5">
             <h2 className="m-0 text-[16px] font-semibold text-teal">Team</h2>
-            <p className="m-0 text-[13px] text-ink-muted">Most late first. Pick a name to see only their tasks.</p>
+            <p className="m-0 text-[13px] text-ink-muted">Most late first. Tap a name to see only theirs.</p>
           </div>
           {people.length === 0 ? (
             <p className="m-0 p-5 text-[14px] text-ink-soft">No active team members here yet.</p>
@@ -171,29 +185,42 @@ export default async function FollowUpsPage({
 
         {/* 3. The tasks, grouped by person */}
         <div className="min-w-0">
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <nav aria-label="Show" className="flex w-full flex-wrap gap-1 rounded-3xl border border-sand bg-white p-1 sm:w-fit sm:rounded-full">
-              {FOLLOW_SHOWS.map((s) => (
-                <Link
-                  key={s}
-                  href={followUpsHref({ team, show: s, person: person?.key })}
-                  scroll={false}
-                  aria-current={s === show ? 'page' : undefined}
-                  className={cn(
-                    'flex min-h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 text-[14px] font-semibold sm:flex-none',
-                    s === show ? 'bg-teal text-white' : 'text-ink-soft hover:bg-mist hover:text-teal'
-                  )}
-                >
-                  {FOLLOW_SHOW_LABELS[s]}
-                  <span className={cn('rounded-full px-1.5 text-[12px] leading-5', s === show ? 'bg-white/20 text-white' : 'bg-cream text-ink-muted')}>
-                    {showCounts[s]}
-                  </span>
-                </Link>
-              ))}
+          {/* The "Show" filter (which tasks): light chips with a label, unlike the team tabs above. */}
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-[13px] font-semibold text-ink-muted">Show</span>
+            <nav aria-label="Show" className="contents">
+              {FOLLOW_SHOWS.map((s) => {
+                const current = s === show;
+                return (
+                  <Link
+                    key={s}
+                    href={followUpsHref({ team, show: s, person: person?.key })}
+                    scroll={false}
+                    aria-current={current ? 'page' : undefined}
+                    className={cn(
+                      'inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border px-4 text-[14px] font-semibold',
+                      current ? 'border-teal bg-mist text-teal' : 'border-sand bg-white text-ink-soft hover:border-teal hover:text-teal'
+                    )}
+                  >
+                    {current && <Check size={14} strokeWidth={2.5} aria-hidden />}
+                    {FOLLOW_SHOW_LABELS[s]}
+                    <span className={cn('text-[13px]', showCounts[s] === 0 ? 'font-normal text-ink-muted' : current ? 'text-teal' : 'text-ink')}>
+                      {showCounts[s]}
+                    </span>
+                  </Link>
+                );
+              })}
             </nav>
             {person && (
-              <Link href={followUpsHref({ team, show })} scroll={false} className="inline-flex min-h-11 items-center text-[14px] font-semibold text-teal hover:underline">
-                Show everyone
+              // The person picked in the Team list, as a chip that clears it.
+              <Link
+                href={followUpsHref({ team, show })}
+                scroll={false}
+                aria-label={`Showing only ${person.name}. Show everyone`}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-teal px-4 text-[14px] font-semibold text-white hover:bg-night"
+              >
+                Only {person.name}
+                <X size={15} strokeWidth={2.5} aria-hidden />
               </Link>
             )}
           </div>
@@ -353,33 +380,36 @@ function PersonRow({ p, maxLate, current, href }: { p: FollowPerson; maxLate: nu
 }
 
 // One task: what it is, for which client (name and the last 4 digits of the number), what was done so far, and how
-// late it is (or when it is due). The whole row opens the client's journey.
+// late it is (or when it is due). The whole row opens the client's journey; the arrow on the right says so.
 function TaskRow({ r, now, href, current }: { r: FollowRow; now: Date; href: string; current: boolean }) {
-  const phoneEnd = followPhoneEnd(r);
   return (
     <li>
       <Link
         href={href}
         scroll={false}
         aria-current={current ? 'true' : undefined}
-        className={cn('flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:gap-4 sm:px-5', current ? 'bg-mist' : 'hover:bg-cream')}
+        aria-label={`${followKindLabel(r)}, ${followClientName(r)}. Open the journey`}
+        className={cn('group flex items-center gap-3 p-4 sm:gap-4 sm:px-5', current ? 'bg-mist' : 'hover:bg-cream')}
       >
-        <div className="min-w-0 flex-1">
-          <p className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-teal">{followKindLabel(r)}</p>
-          <p className="m-0 flex flex-wrap items-baseline gap-x-2">
-            <span className="wrap-break-word font-semibold text-ink">{followClientName(r)}</span>
-            {phoneEnd && <span className="whitespace-nowrap font-mono text-[13px] text-ink-muted">{phoneEnd}</span>}
-          </p>
-          <p className="m-0 text-[14px] text-ink-soft">{followContext(r)}</p>
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="m-0 text-[12px] font-semibold uppercase tracking-[0.05em] text-teal">{followKindLabel(r)}</p>
+            <p className="m-0 flex flex-wrap items-baseline gap-x-2">
+              <span className="wrap-break-word text-[16px] font-semibold text-ink">{followClientName(r)}</span>
+              {r.phone_end && (
+                <span className="whitespace-nowrap text-[13px] text-ink-muted">
+                  ending <span className="font-semibold tabular-nums text-ink-soft">{r.phone_end}</span>
+                </span>
+              )}
+            </p>
+            <p className="m-0 text-[14px] text-ink-soft">{followContext(r)}</p>
+          </div>
+          <div className="flex shrink-0 flex-row flex-wrap items-center gap-x-3 gap-y-1 sm:flex-col sm:flex-nowrap sm:items-end sm:gap-1">
+            <FollowDueBadge dueAt={r.due_at} now={now} />
+            {r.status === 'late' && <p className="m-0 whitespace-nowrap text-[13px] text-ink-muted">was due {dueLabel(r.due_at, now)}</p>}
+          </div>
         </div>
-        <div className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:flex-col sm:flex-nowrap sm:items-end sm:justify-center sm:gap-1">
-          <FollowDueBadge dueAt={r.due_at} now={now} />
-          {r.status === 'late' && <p className="m-0 whitespace-nowrap text-[13px] text-ink-muted">was due {dueLabel(r.due_at, now)}</p>}
-          <span className="hidden items-center gap-1 text-[13px] font-semibold text-teal sm:inline-flex">
-            View journey
-            <ChevronRight size={14} strokeWidth={2} aria-hidden />
-          </span>
-        </div>
+        <ChevronRight size={20} strokeWidth={2} aria-hidden className="shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-teal" />
       </Link>
     </li>
   );
