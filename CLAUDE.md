@@ -794,9 +794,10 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
 - Admin → **Team follow-ups** (`/follow-ups?team=&person=`; the PC and super admins, `canViewFollowUps()` in
   `admin/lib/services/follow-ups.ts`): three tiles (Late now · People late "n of m" · Longest late), a team
   switch (underlined tabs, names only: Whole team · Coordinators · CRM · Counsellors; "All" on phones), a **Team** list
-  (first row **All members**, selected by default; then every active member with a late count and bar, or "On time";
-  most late first; a tap shows only that person, All members shows everyone again), and every late task, grouped by
-  person, with no heading. **No Late / Due today / Upcoming / All open filter** (owner, 2026-12-04: "as simple as
+  (first row **All members**, selected by default; then every active member with a late count and bar, or "No late
+  tasks"; most late first; a tap shows only that person, All members shows everyone again), and the tasks grouped by
+  person, with no heading: the late ones open, then a collapsed **Upcoming tasks (n)** ("2 due today · 3 later") at the
+  bottom of that person's card. **No Late / Due today / Upcoming / All open filter** (owner, 2026-12-04: "as simple as
   possible"). Each task: what it is, the client's name and
   "Mobile ending 4521", one
   context line ("No call made yet" / "2 calls made · last: Not picked / Call later, 2 Dec, 4:10 pm" / the slot ·

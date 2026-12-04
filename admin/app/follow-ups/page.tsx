@@ -67,9 +67,10 @@ export default async function FollowUpsPage({
   const person = people.find((p) => p.key === sp.person) ?? null;
 
   const totals = followTotals(people);
+  // Each person's late tasks, and below them (collapsed) what is still on time: due later today or upcoming.
   const groups = (person ? [person] : people)
-    .map((p) => ({ p, rows: p.rows.filter((r) => r.status === 'late') }))
-    .filter((g) => g.rows.length > 0);
+    .map((p) => ({ p, late: p.rows.filter((r) => r.status === 'late'), coming: p.rows.filter((r) => r.status !== 'late') }))
+    .filter((g) => g.late.length + g.coming.length > 0);
   const maxLate = Math.max(1, ...people.map((p) => p.late));
   const worstOwner = totals.worst ? everyone.find((p) => p.rows.some((r) => r.id === totals.worst?.id)) ?? null : null;
   const worstSpan = totals.worst ? lateSpanParts(totals.worst.late_minutes) : null;
@@ -160,18 +161,18 @@ export default async function FollowUpsPage({
           )}
         </Card>
 
-        {/* 3. Every late task, grouped by person */}
+        {/* 3. The tasks, grouped by person: late ones first, then (collapsed) the upcoming ones */}
         <div className="min-w-0">
           {groups.length === 0 ? (
             <Card className="p-10 text-center sm:p-12">
               <CheckCircle2 size={40} strokeWidth={2} className="mx-auto mb-2 text-teal" aria-hidden />
               <p className="m-0 text-[16px] font-medium text-ink">
-                {person ? `${person.assigned ? person.name : 'Nobody here'} has no late tasks.` : 'No late tasks. Everyone is on time.'}
+                {person ? `${person.assigned ? person.name : 'Nobody here'} has no open tasks.` : 'No open tasks.'}
               </p>
             </Card>
           ) : (
             <div className="space-y-4">
-              {groups.map(({ p, rows }) => (
+              {groups.map(({ p, late, coming }) => (
                 <Card key={p.key} className="overflow-hidden">
                   <div className="flex flex-wrap items-center gap-3 border-b border-sand bg-cream px-4 py-3 sm:px-5">
                     <Avatar p={p} />
@@ -179,16 +180,41 @@ export default async function FollowUpsPage({
                       <h2 className="m-0 truncate text-[16px] font-semibold text-ink">{p.name}</h2>
                       <p className="m-0 text-[13px] text-ink-muted">{FOLLOW_ROLE_LABELS[p.team]}</p>
                     </div>
-                    <p className="m-0 inline-flex items-center gap-1 whitespace-nowrap text-[14px] font-semibold text-coral-deep">
-                      <AlarmClock size={14} strokeWidth={2} aria-hidden />
-                      {p.late} late
-                    </p>
+                    {p.late > 0 ? (
+                      <p className="m-0 inline-flex items-center gap-1 whitespace-nowrap text-[14px] font-semibold text-coral-deep">
+                        <AlarmClock size={14} strokeWidth={2} aria-hidden />
+                        {p.late} late
+                      </p>
+                    ) : (
+                      <p className="m-0 inline-flex items-center gap-1 whitespace-nowrap text-[13px] font-medium text-teal">
+                        <CheckCircle2 size={14} strokeWidth={2} aria-hidden />
+                        No late tasks
+                      </p>
+                    )}
                   </div>
-                  <ul className="divide-y divide-sand">
-                    {rows.map((r) => (
-                      <TaskRow key={r.id} r={r} now={now} href={followUpsHref({ team, person: person?.key, open: r.id })} current={journey?.task.id === r.id} />
-                    ))}
-                  </ul>
+                  {late.length > 0 && (
+                    <ul className="divide-y divide-sand">
+                      {late.map((r) => (
+                        <TaskRow key={r.id} r={r} now={now} href={followUpsHref({ team, person: person?.key, open: r.id })} current={journey?.task.id === r.id} />
+                      ))}
+                    </ul>
+                  )}
+                  {coming.length > 0 && (
+                    <details className={cn('group/up', late.length > 0 && 'border-t border-sand')} open={coming.some((r) => r.id === journey?.task.id) || undefined}>
+                      <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-3 text-[14px] font-semibold text-teal hover:bg-cream sm:px-5 [&::-webkit-details-marker]:hidden">
+                        <ChevronRight size={18} strokeWidth={2} aria-hidden className="shrink-0 transition-transform group-open/up:rotate-90" />
+                        Upcoming tasks ({coming.length})
+                        <span className="font-normal text-ink-muted">
+                          {[p.today > 0 ? `${p.today} due today` : null, p.upcoming > 0 ? `${p.upcoming} later` : null].filter(Boolean).join(' · ')}
+                        </span>
+                      </summary>
+                      <ul className="divide-y divide-sand border-t border-sand">
+                        {coming.map((r) => (
+                          <TaskRow key={r.id} r={r} now={now} href={followUpsHref({ team, person: person?.key, open: r.id })} current={journey?.task.id === r.id} />
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 </Card>
               ))}
             </div>
@@ -282,7 +308,7 @@ function AllMembersRow({ late, current, href }: { late: number; current: boolean
           ) : (
             <p className="m-0 flex shrink-0 items-center gap-1 whitespace-nowrap text-[13px] font-medium text-teal">
               <CheckCircle2 size={14} strokeWidth={2} aria-hidden />
-              On time
+              No late tasks
             </p>
           )}
         </div>
@@ -291,7 +317,7 @@ function AllMembersRow({ late, current, href }: { late: number; current: boolean
   );
 }
 
-// One team member: name, role, how many late (with a bar against the person with the most), or "On time".
+// One team member: name, role, how many late (with a bar against the person with the most), or "No late tasks".
 function PersonRow({ p, maxLate, current, href }: { p: FollowPerson; maxLate: number; current: boolean; href: string }) {
   return (
     <li>
@@ -313,7 +339,7 @@ function PersonRow({ p, maxLate, current, href }: { p: FollowPerson; maxLate: nu
             ) : (
               <p className="m-0 flex shrink-0 items-center gap-1 whitespace-nowrap text-[13px] font-medium text-teal">
                 <CheckCircle2 size={14} strokeWidth={2} aria-hidden />
-                On time
+                No late tasks
               </p>
             )}
           </div>
