@@ -793,10 +793,11 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
     (due = the END of the slot).
 - Admin → **Team follow-ups** (`/follow-ups?team=&person=`; the PC and super admins, `canViewFollowUps()` in
   `admin/lib/services/follow-ups.ts`): three tiles (Late now · People late "n of m" · Longest late), a team
-  switch (underlined tabs: Whole team · Coordinators · CRM · Counsellors, each with its late count; "All" on phones), a **Team** list of every active member
-  (late count with a bar, or "On time"; most late first; a tap filters to that person), and **Late tasks**: every late
-  task, grouped by person. **No Late / Due today / Upcoming / All open filter** (owner, 2026-12-04: "as simple as
-  possible"); a picked person shows as an "Only <name> ×" chip. Each task: what it is, the client's name and
+  switch (underlined tabs, names only: Whole team · Coordinators · CRM · Counsellors; "All" on phones), a **Team** list
+  (first row **All members**, selected by default; then every active member with a late count and bar, or "On time";
+  most late first; a tap shows only that person, All members shows everyone again), and every late task, grouped by
+  person, with no heading. **No Late / Due today / Upcoming / All open filter** (owner, 2026-12-04: "as simple as
+  possible"). Each task: what it is, the client's name and
   "Mobile ending 4521", one
   context line ("No call made yet" / "2 calls made · last: Not picked / Call later, 2 Dec, 4:10 pm" / the slot ·
   "not marked done"), and how late it is in words with "was due …". A task with no owner (a package waiting for a

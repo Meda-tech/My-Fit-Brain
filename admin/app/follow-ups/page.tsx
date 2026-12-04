@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
-import { AlarmClock, CheckCircle2, ChevronRight, Hourglass, Users, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, CheckCircle2, ChevronRight, Hourglass, Users, type LucideIcon } from 'lucide-react';
 import { requireStaff } from '../../lib/auth';
 import { AdminShell } from '../../components/AdminShell';
 import { PageHeader } from '../../components/PageHeader';
@@ -113,10 +113,9 @@ export default async function FollowUpsPage({
         </div>
       </div>
 
-      {/* The team switch (which part of the team): underlined tabs. The number next to a team is its late tasks. */}
+      {/* The team switch (which part of the team): underlined tabs, names only (the late counts are in the Team list). */}
       <nav aria-label="Team" className="-mx-4 mb-5 flex overflow-x-auto border-b border-sand px-2 sm:mx-0 sm:gap-1 sm:px-0">
         {(['', ...FOLLOW_TEAMS] as const).map((t) => {
-          const late = everyone.filter((p) => !t || p.team === t).reduce((n, p) => n + p.late, 0);
           const current = t === team;
           return (
             <Link
@@ -137,17 +136,6 @@ export default async function FollowUpsPage({
                   <span className="hidden sm:inline">Whole team</span>
                 </>
               )}
-              {late > 0 ? (
-                <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-coral-deep">
-                  <AlarmClock size={13} strokeWidth={2} aria-hidden className="hidden sm:block" />
-                  {late}
-                  <span className="sr-only"> late</span>
-                </span>
-              ) : (
-                <span className="text-[13px] font-medium text-ink-muted">
-                  0<span className="sr-only"> late</span>
-                </span>
-              )}
             </Link>
           );
         })}
@@ -164,6 +152,7 @@ export default async function FollowUpsPage({
             <p className="m-0 p-5 text-[14px] text-ink-soft">No active team members here yet.</p>
           ) : (
             <ul className="divide-y divide-sand">
+              <AllMembersRow late={totals.late} current={!person} href={followUpsHref({ team })} />
               {people.map((p) => (
                 <PersonRow key={p.key} p={p} maxLate={maxLate} current={person?.key === p.key} href={followUpsHref({ team, person: person?.key === p.key ? undefined : p.key })} />
               ))}
@@ -173,22 +162,6 @@ export default async function FollowUpsPage({
 
         {/* 3. Every late task, grouped by person */}
         <div className="min-w-0">
-          <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-2">
-            <h2 className="m-0 text-[18px] font-semibold text-teal">Late tasks</h2>
-            {person && (
-              // The person picked in the Team list, as a chip that clears it.
-              <Link
-                href={followUpsHref({ team })}
-                scroll={false}
-                aria-label={`Showing only ${person.name}. Show everyone`}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-teal px-4 text-[14px] font-semibold text-white hover:bg-night"
-              >
-                Only {person.name}
-                <X size={15} strokeWidth={2.5} aria-hidden />
-              </Link>
-            )}
-          </div>
-
           {groups.length === 0 ? (
             <Card className="p-10 text-center sm:p-12">
               <CheckCircle2 size={40} strokeWidth={2} className="mx-auto mb-2 text-teal" aria-hidden />
@@ -283,6 +256,38 @@ function Avatar({ p }: { p: FollowPerson }) {
     >
       {p.assigned ? initials(p.name) : '?'}
     </span>
+  );
+}
+
+// The first row of the Team list: everyone in the team picked above, selected unless one person is picked.
+function AllMembersRow({ late, current, href }: { late: number; current: boolean; href: string }) {
+  return (
+    <li>
+      <Link
+        href={href}
+        scroll={false}
+        aria-current={current ? 'true' : undefined}
+        className={cn('flex min-h-16 items-center gap-3 px-4 py-3 sm:px-5', current ? 'bg-mist' : 'hover:bg-cream')}
+      >
+        <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal text-white">
+          <Users size={18} strokeWidth={2} />
+        </span>
+        <div className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+          <p className="m-0 truncate text-[15px] font-semibold text-ink">All members</p>
+          {late > 0 ? (
+            <p className="m-0 flex shrink-0 items-center gap-1 whitespace-nowrap text-[14px] font-semibold text-coral-deep">
+              <AlarmClock size={14} strokeWidth={2} aria-hidden />
+              {late} late
+            </p>
+          ) : (
+            <p className="m-0 flex shrink-0 items-center gap-1 whitespace-nowrap text-[13px] font-medium text-teal">
+              <CheckCircle2 size={14} strokeWidth={2} aria-hidden />
+              On time
+            </p>
+          )}
+        </div>
+      </Link>
+    </li>
   );
 }
 
