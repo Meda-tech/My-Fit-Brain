@@ -497,8 +497,22 @@ results with you"). The client never sees a report in the app.
   = the slot; the Booking call closes with "Presentation booked: <counsellor>, <date time>". Purchases (Paid tab)
   and the side panel show the presentation.
 - **Cancel booking**: super admins only, reason required (3–300). Frees the slot, journey back to Presentation
-  booking, Booking call reopens (due 2 working hours) with a "Booking cancelled" history line. No reschedule,
-  no-show or meeting link.
+  booking, Booking call reopens (due 2 working hours) with a "Booking cancelled" history line. No no-show or meeting
+  link.
+- **Reschedule presentation** (owner, 2026-12-04; migration `20261204000000_presentation_reschedule.sql`, checks
+  `docs/tasks/46-presentation-reschedule-verify.sql`, behaviour test
+  `supabase/staging/staging-test-presentation-reschedule.sql`, rolled back): the client's **coordinator** (own clients)
+  and **super admins**; **never a counsellor** (nor CRM or PC). A booked presentation not marked done (also after its
+  time has passed) moves to another FREE slot of any active counsellor in the same window as booking (next 3 working
+  days), with a required reason (3–300). `presentation_reschedule()` (service role; the service reads the booking under
+  RLS first) changes the same booking row (who booked it and when stay; the keep-trigger allows it only inside the
+  function, marker `mfb.presentation_move`) and keeps every move in `presentation_booking_moves` (from, to, why, who,
+  when, names as they were; never changed or removed; RLS = whoever sees the booking). The old slot is free at once;
+  Report presentation planned = the new slot; the Booking call is not touched; a new counsellor gets access to the
+  client, the first keeps it. Button **Reschedule** (`BookPresentationButton` with `reschedule`: the same slot picker,
+  "Now:" line, confirm with Now / New and "Why reschedule?") on task 4 of the purchase side panel (Purchases, My tasks)
+  and on the super admins' "Presentations not marked done" rows. Journey: "Presentation booked" keeps the slot first
+  booked; each reschedule is a "Rescheduled" line under Report presentation (from → to, reason, who).
 
 ### Report presentation done and the Package call (step 5, owner 2026-11-21)
 

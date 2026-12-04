@@ -86,7 +86,9 @@ token table).
 
 ## To paste later, in order
 
-Nothing waiting.
+| # | File | What it does | Checks |
+|---|---|---|---|
+| 1 | `supabase/migrations/20261204000000_presentation_reschedule.sql` | Reschedule presentation (owner, 2026-12-04): new table `presentation_booking_moves`, new function `presentation_reschedule()`, new body of `presentation_bookings_keep_trigger()`. Removes nothing; no allowed-values list touched. **Paste BEFORE the new admin app goes live**: the new app reads `presentation_booking_moves` on Purchases, My tasks and Team follow-ups, and those pages fail without it. The old app does not use the new table, so the SQL first is safe. | `docs/tasks/46-presentation-reschedule-verify.sql` (8 rows, all true) |
 
 (`20261203100000_pc_follow_ups.sql` went live on 2026-12-04, 12:53 pm IST: row 56 above.)
 
