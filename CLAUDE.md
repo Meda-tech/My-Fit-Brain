@@ -1246,6 +1246,8 @@ existing migrations, `.env*` files.
   `20261204000000_presentation_reschedule.sql` on production before the admin app, check 46 all true (25, 30 too); run
   by Claude with the owner's permission for that go-live only, after a backup (`D:\Tech\Meda\backups\prod-2026-12-04-1601`).
   From then on the owner runs production SQL again.
-- Built on staging: **Read-only mode** (2026-12-05, branch `step-read-only-mode`): `20261205000000_read_only_mode.sql`
-  waits in `docs/deploy/production-log.md` under "To paste later".
+- **Done: Read-only mode, 2026-12-05, 11:43 am IST** (branch `step-read-only-mode`, fast-forwarded into `main` and
+  pushed): `20261205000000_read_only_mode.sql` on production before the admin app, check 47 all true (6/6), the switch
+  off; run by Claude with the owner's permission for that go-live only, after a backup
+  (`D:\Tech\Meda\backups\prod-2026-12-05-1142`). From then on the owner runs production SQL again.
 - Next: Task 07 — polish.
