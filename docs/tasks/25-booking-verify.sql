@@ -8,7 +8,9 @@ union all
 select 'the database refuses a double booking (one active booking per counsellor slot and per purchase)',
   (select count(*) = 2 from pg_indexes where schemaname = 'public'
      and indexname in ('presentation_bookings_slot_uniq', 'presentation_bookings_purchase_uniq'))
-  and not exists (select 1 from public.presentation_bookings where status = 'booked' group by counsellor_id, on_date, start_time having count(*) > 1)
+  -- (presentations marked by an admin have no slot: two on the same day are no clash, 20261121800000)
+  and not exists (select 1 from public.presentation_bookings where status = 'booked' and start_time is not null
+                  group by counsellor_id, on_date, start_time having count(*) > 1)
   and not exists (select 1 from public.presentation_bookings where status = 'booked' group by purchase_id having count(*) > 1)
 union all
 select 'bookings are never removed, only cancelled once (trigger); a cancel has who, when and a reason',
