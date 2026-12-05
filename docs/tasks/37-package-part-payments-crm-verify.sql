@@ -9,7 +9,7 @@ select 'wider allowed values: role crm · call outcome package_started · events
   and pg_get_constraintdef((select oid from pg_constraint where conname = 'package_payments_amount')) like '%<=%' as ok
 union all
 select 'no existing role, call outcome or call event was lost by the wider lists',
-  not exists (select 1 from public.profiles where role not in ('super_admin', 'coordinator', 'counsellor', 'crm'))
+  not exists (select 1 from public.profiles where role not in ('super_admin', 'coordinator', 'counsellor', 'crm', 'pc'))
   and pg_get_constraintdef((select oid from pg_constraint where conname = 'calls_outcome_check')) like '%package_paid%'
   and pg_get_constraintdef((select oid from pg_constraint where conname = 'calls_outcome_check')) like '%not_needed%'
   and pg_get_constraintdef((select oid from pg_constraint where conname = 'call_logs_event_check')) like '%package_refund_needed%'

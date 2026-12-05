@@ -46,7 +46,7 @@ select 'package started: its Package call is closed (Package started; Package pa
               join public.purchase_stages s on s.purchase_id = x.parent_purchase_id and s.stage = 'package_call'
               left join public.calls c on c.purchase_id = x.parent_purchase_id and c.kind = 'package'
               where x.kind = 'package' and x.status = 'paid'
-                and (s.done_at is null or (c.id is not null and (c.status <> 'closed' or c.outcome not in ('package_paid', 'package_started')))))
+                and (s.done_at is null or (c.id is not null and (c.status <> 'closed' or c.outcome not in ('package_paid', 'package_started', 'part_paid')))))
 union all
 select 'manual package payments carry reference, proof, who recorded and the accounts check; Razorpay ones none',
   not exists (select 1 from public.package_payments
