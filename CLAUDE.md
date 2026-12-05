@@ -836,7 +836,7 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   the page's logic is pure and tested (`admin/test/follow-ups.test.ts`).
 - Staging: fake PC login `pc@example.com` (`supabase/staging/staging-add-pc-login.sql`).
 
-### Custom payment plans (owner, 2026-12-05; on STAGING only, not on production yet)
+### Custom payment plans (owner, 2026-12-05; on production since 2026-12-05)
 
 - Migration `20261205100000_package_plans.sql`, checks `docs/tasks/48-package-plans-verify.sql` (10 rows), behaviour
   test `supabase/staging/staging-test-package-plans.sql` (rolled back). New table and functions; six existing functions
@@ -1302,8 +1302,9 @@ existing migrations, `.env*` files.
   pushed): `20261205000000_read_only_mode.sql` on production before the admin app, check 47 all true (6/6), the switch
   off; run by Claude with the owner's permission for that go-live only, after a backup
   (`D:\Tech\Meda\backups\prod-2026-12-05-1142`). From then on the owner runs production SQL again.
-- **On staging, waiting for the owner's test: custom payment plans** (2026-12-05; branch `step-package-plans`):
-  `20261205100000_package_plans.sql` on staging, check 48 all true (10/10), the behaviour test and every older package
-  test pass. Production: paste the file (listed in `docs/deploy/production-log.md`) BEFORE the admin app goes live.
-  After it: the data update from the team's sheet (see `data-update/`, local only).
+- **Done: custom payment plans, 2026-12-05, 2:32 pm IST** (branch `step-package-plans`, fast-forwarded into `main` and
+  pushed): `20261205100000_package_plans.sql` on production before the admin app, check 48 all true (10/10; 27, 37–40,
+  42, 47 too); run by Claude with the owner's permission for that go-live only, after a backup
+  (`D:\Tech\Meda\backups\prod-2026-12-05-1431`). No custom plan exists on production yet. From then on the owner runs
+  production SQL again. After it: the data update from the team's sheet (see `data-update/`, local only).
 - Next: Task 07 — polish.
