@@ -4,6 +4,7 @@ import { PurchaseStatusPill } from './PurchasePills';
 import { JourneyView } from './JourneyView';
 import { formatAmount, formatDateTime, paymentMethodLabel } from '../payments/format';
 import { PackagePaymentDialog } from '../packages/PackagePaymentDialog';
+import { PaymentPlan } from '../packages/PaymentPlan';
 import { OfflinePaymentDialog } from '../payments/OfflinePaymentDialog';
 import { CopyButton } from '../CopyButton';
 import { CLIENTS_URL } from '../../lib/site';
@@ -102,7 +103,20 @@ function PackagePaymentItem({ p }: { p: PackagePayment }) {
  * how much is still needed to start the sessions. Once started it is read-only for the coordinator ("Package started
  * – with CRM"): they see what they collected, not what came after the handover.
  */
-function PackageSummary({ pkg, canOpenCrm }: { pkg: PackageState; canOpenCrm: boolean }) {
+function PackageSummary({
+  pkg,
+  canOpenCrm,
+  purchaseId,
+  clientLabel,
+  canEditPlan,
+}: {
+  pkg: PackageState;
+  canOpenCrm: boolean;
+  purchaseId: string;
+  clientLabel: string;
+  /** Super admins, once the report presentation is done: Make custom plan / Change plan. */
+  canEditPlan: boolean;
+}) {
   if (pkg.total_paise === null) return null;
   const needed = pkg.start_paise !== null ? neededToStart(pkg.paid_paise, pkg.start_paise) : 0;
   return (
@@ -131,6 +145,16 @@ function PackageSummary({ pkg, canOpenCrm }: { pkg: PackageState; canOpenCrm: bo
           Open in CRM
         </a>
       )}
+      <PaymentPlan
+        purchaseId={purchaseId}
+        clientLabel={clientLabel}
+        totalPaise={pkg.total_paise}
+        paidPaise={pkg.complete ? pkg.paid_paise : null}
+        plan={pkg.plan}
+        milestones={pkg.milestones}
+        canEdit={canEditPlan && pkg.complete && pkg.paid_paise < pkg.total_paise}
+        className="mt-2 border-t border-sand pt-1"
+      />
     </section>
   );
 }
@@ -165,6 +189,7 @@ export function PurchasePanel({
       presentation: p.presentation,
       packagePayments: p.pkg.payments,
       packageStartPaise: p.pkg.start_paise,
+      packagePlans: p.pkg.plans,
       slotLabel: presentationLabel,
     },
     now
@@ -249,7 +274,7 @@ export function PurchasePanel({
     ) : null,
   };
 
-  const showPackage = p.pkg.payments.length > 0 || p.pkg.started || p.can_add_package_payment;
+  const showPackage = p.pkg.payments.length > 0 || p.pkg.started || p.can_add_package_payment || !!p.pkg.plan;
   const paymentCount = p.payments.length + p.pkg.payments.length;
   return (
     <SidePanel title={p.client_name ?? 'Not registered yet'} closeHref={closeHref}>
@@ -271,7 +296,9 @@ export function PurchasePanel({
         </p>
       </div>
 
-      {showPackage && <PackageSummary pkg={p.pkg} canOpenCrm={canCancelBooking} />}
+      {showPackage && (
+        <PackageSummary pkg={p.pkg} canOpenCrm={canCancelBooking} purchaseId={p.id} clientLabel={clientLabel} canEditPlan={canCancelBooking && !!p.presentation?.done_at} />
+      )}
 
       <JourneyView tasks={tasks} actions={actions} />
 

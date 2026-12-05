@@ -22,6 +22,7 @@ import { formatAmount } from '../components/payments/amount';
 import { twelveHourText } from './availability';
 import type { PresentationMove } from './booking';
 import { paymentMethodLabel } from '../components/payments/format';
+import { planEvents, type PackagePlan } from './package-plan';
 import { CALL_EVENT_LABELS, CALL_REASON_LABELS, choiceLabel, type CallChoice, type CallEvent, type CallKind, type CallOutcome, type CallReason } from './calls';
 
 export type JourneyTaskKey = 'payment' | 'assessment' | 'booking' | 'presentation' | 'package' | 'pending';
@@ -166,6 +167,8 @@ export interface JourneyInput {
   }[];
   /** Paid in total to start the package (for "paid ₹4,000 of ₹10,000 to start"); null when unknown. */
   packageStartPaise?: number | null;
+  /** Every custom payment plan of this purchase (made, changed, back to standard): lines under the package tasks. */
+  packagePlans?: PackagePlan[];
   /** "Mon, 23 Nov 2026, 10:00–10:30 am" for a slot (the screens' own formatter). */
   slotLabel: (date: string, start: string | null, end: string | null) => string;
 }
@@ -479,6 +482,10 @@ export function buildJourney(input: JourneyInput, now: Date): JourneyTask[] {
   });
   // With a Pending payment call, the first counted payment (the part payment) stays under task 5 and every later
   // payment goes under task 6.
+  // A custom payment plan (made, changed, ended) is a line under the task that was running then: the Pending payment
+  // call once the Package call has closed, else the Package call.
+  const planItems: JourneyItem[] = planEvents(input.packagePlans ?? []).map((e) => ({ at: e.at, kind: 'system' as const, title: e.title, detail: e.detail, note: null, by: e.by, followUp: null }));
+  const planUnderPending = (i: JourneyItem) => !!pendCall && !!pkCall?.closed_at && later(i.at, pkCall.closed_at);
   const firstCounted = pkPays.findIndex((p) => !p.refund_needed);
   const underPending = (i: number) => !!pendCall && firstCounted >= 0 && i > firstCounted;
   const pkOwn = pkItems.filter((_, i) => !underPending(i));
@@ -490,6 +497,7 @@ export function buildJourney(input: JourneyInput, now: Date): JourneyTask[] {
     : { status: 'upcoming', actual: null, notNeeded: null };
   const pack = task('package', 'Coordinator', input.coordinatorName, pkCall, pkState, [
     ...pkOwn,
+    ...planItems.filter((i) => !planUnderPending(i)),
     ...(pkCall ? [...callItems('package', pkCall.logs), ...systemItems(pkCall.logs)] : []),
   ]);
   if (pkCall?.outcome === 'package_started' && pkState.status === 'done') pack.statusNote = 'Package started – with CRM';
@@ -500,6 +508,7 @@ export function buildJourney(input: JourneyInput, now: Date): JourneyTask[] {
   // 6. Pending payment call: from the part payment until the start amount is reached.
   const pending = task('pending', 'Coordinator', input.coordinatorName, pendCall, fromCall(pendCall, null, true), [
     ...pendOwn,
+    ...planItems.filter(planUnderPending),
     ...callItems('pending_payment', pendCall.logs),
     ...systemItems(pendCall.logs),
   ]);

@@ -361,12 +361,13 @@ export function crmTaskContext(t: CrmTaskContext): string {
   const r = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
   const done = t.last_done_at ? `Session ${t.session_no - 1} done ${day(t.last_done_at)} · ` : '';
   switch (t.kind) {
+    // A custom payment plan can ask for more before a session than is paid: then the amount needed is shown.
     case 'welcome':
-      return `Paid ${r(t.paid_paise)} of ${r(t.total_paise)} · book Session 1`;
+      return `Paid ${r(t.paid_paise)} of ${r(t.total_paise)} · ${t.needed_paise > 0 ? `${r(t.needed_paise)} needed for Session 1` : 'book Session 1'}`;
     case 'reminder':
       return `Session ${t.session_no}${t.slot ? ` · ${t.slot}` : ''}${t.counsellor_name ? ` · ${t.counsellor_name}` : ''}`;
     case 'session_booking':
-      return `${done}Session ${t.session_no} is paid`;
+      return t.needed_paise > 0 ? `${done}${r(t.needed_paise)} needed for Session ${t.session_no}` : `${done}Session ${t.session_no} is paid`;
     default:
       return t.needed_paise > 0 ? `${done}${r(t.needed_paise)} needed for Session ${t.session_no}` : `${done}Session ${t.session_no} is paid now: book it`;
   }

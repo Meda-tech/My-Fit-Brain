@@ -1,7 +1,8 @@
-import { Check, CheckCircle2, Phone } from 'lucide-react';
+import { CheckCircle2, Phone } from 'lucide-react';
 import { SidePanel } from '../purchases/SidePanel';
 import { JourneyView } from '../purchases/JourneyView';
 import { PackagePaymentDialog } from '../packages/PackagePaymentDialog';
+import { PaymentPlan } from '../packages/PaymentPlan';
 import { BookSessionButton } from '../sessions/BookSessionButton';
 import { CallDoneButton } from '../calls/CallDoneButton';
 import { formatAmount, formatDate, formatDateTime, paymentMethodLabel } from '../payments/format';
@@ -10,6 +11,7 @@ import { presentationLabel } from '../../lib/booking';
 import { milestoneLabel, type PackagePayment } from '../../lib/package';
 import { buildPackageJourney, openPackageCall, type PackageCall, type PackageSession } from '../../lib/sessions';
 import { CALL_KIND_LABELS, dueLabel } from '../../lib/calls';
+import type { PackagePlan } from '../../lib/package-plan';
 import type { CrmPackageRow } from '../../lib/services/crm';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -28,13 +30,15 @@ const SUMMARY = 'flex min-h-11 cursor-pointer list-none items-center gap-2 font-
 // amount still needed, and under each session what happened in time order (booked, rescheduled, done, package
 // payments, CRM calls and every call attempt). The call to make now (Welcome, Reminder, Session booking, Instalment)
 // sits in a box above the journey with its due time and Mark as call done. "Book session" sits on the next session's
-// row, "Reschedule" on a booked one. The milestones and the package payments with their proof links are collapsed
-// below. Nothing from the assessment is shown here.
+// row, "Reschedule" on a booked one. The payment plan (standard, or a custom one made for this client by a super
+// admin; the CRM only reads it) and the package payments with their proof links are collapsed below. Nothing from the
+// assessment is shown here.
 export function CrmPackagePanel({
   pkg,
   payments,
   sessions,
   calls,
+  plans,
   closeHref,
   showCrm,
   now,
@@ -43,15 +47,17 @@ export function CrmPackagePanel({
   payments: PackagePayment[];
   sessions: PackageSession[];
   calls: PackageCall[];
+  /** The custom payment plans of this package: the one in use (or null) and every version. */
+  plans: { plan: PackagePlan | null; plans: PackagePlan[] };
   closeHref: string;
-  /** Super admins: who the CRM person is. */
+  /** Super admins: who the CRM person is; they may also make or change the payment plan. */
   showCrm: boolean;
   now: Date;
 }) {
   const clientLabel = pkg.client_name ?? pkg.phone;
   const next = pkg.remaining_paise > 0 && pkg.next_paid_paise !== null ? { session: pkg.next_session, paid_paise: pkg.next_paid_paise } : null;
   const tasks = buildPackageJourney(
-    { sessionsTotal: pkg.sessions ?? 8, totalPaise: pkg.total_paise, paidPaise: pkg.paid_paise, milestones: pkg.milestones, sessions, payments, calls },
+    { sessionsTotal: pkg.sessions ?? 8, totalPaise: pkg.total_paise, paidPaise: pkg.paid_paise, milestones: pkg.milestones, sessions, payments, calls, plans: plans.plans },
     now
   );
   const toCall = openPackageCall(calls, now);
@@ -140,32 +146,16 @@ export function CrmPackagePanel({
 
       <JourneyView tasks={tasks} actions={actions} heading="Package journey" numbered={false} />
 
-      {pkg.milestones.length > 0 && (
-        <details className="group border-t border-sand pt-3">
-          <summary className={SUMMARY}>
-            <span className="transition-transform group-open:rotate-90" aria-hidden>
-              ›
-            </span>
-            Milestones ({pkg.milestones.length})
-          </summary>
-          <ul className="m-0 mt-2 mb-3 grid list-none gap-1.5 p-0">
-            {pkg.milestones.map((m) => {
-              const met = pkg.paid_paise >= m.paid_paise;
-              return (
-                <li key={`${m.session}-${m.paid_paise}`} className="flex items-center gap-2.5 text-[14px]">
-                  <span className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-full', met ? 'bg-teal text-white' : 'border-2 border-sand bg-white')}>
-                    {met && <Check size={13} strokeWidth={3} aria-hidden />}
-                  </span>
-                  <span className={met ? 'text-ink' : 'text-ink-soft'}>
-                    {formatAmount(m.paid_paise)} before session {m.session}
-                    <span className="text-ink-muted"> · {met ? 'met' : `${formatAmount(m.paid_paise - pkg.paid_paise)} more`}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </details>
-      )}
+      <PaymentPlan
+        purchaseId={pkg.parent_purchase_id}
+        clientLabel={clientLabel}
+        totalPaise={pkg.total_paise}
+        paidPaise={pkg.paid_paise}
+        plan={plans.plan}
+        milestones={pkg.milestones}
+        canEdit={showCrm && pkg.remaining_paise > 0}
+        className="border-t border-sand pt-3 pb-2"
+      />
 
       <details className="group border-t border-sand pt-3">
         <summary className={SUMMARY}>

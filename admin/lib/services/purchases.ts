@@ -14,7 +14,8 @@ import {
 import { callKind } from '../calls';
 import type { AssessmentProgress, CallChoice, CallEvent, CallKind, CallOutcome, CallReason } from '../calls';
 import type { Presentation, PresentationMove } from '../booking';
-import type { PackagePayment, PackageState } from '../package';
+import { readMilestones, type Milestone, type PackagePayment, type PackageState } from '../package';
+import { PLAN_COLUMNS, readPlans } from '../package-plan';
 import type { PaymentProvider, PaymentStatus, RefundStatus } from './payments';
 
 // Purchases (step 1) and their calls (step 2). Reads use the staff session, so RLS decides: super admins see every
@@ -150,7 +151,8 @@ const COLUMNS =
   'calls(id, kind, status, outcome, due_at, closed_at), ' +
   'presentation_bookings(id, counsellor_id, on_date, start_time, end_time, marked_by_admin, status, booked_at, booked_by_name, done_at, done_by_name, ' +
   'presentation_booking_moves(moved_at, moved_by_name, reason, from_counsellor_name, from_date, from_start, from_end, to_counsellor_name, to_date, to_start, to_end)), ' +
-  'package_payments!package_payments_purchase_id_fkey(id, amount_paise, paid_at, provider, method, status, refund_status, counted_at, after_handover, package_purchase_id, reference, proof_url, recorded_by_name, accounts_check, price_paise, advance_paise)';
+  'package_payments!package_payments_purchase_id_fkey(id, amount_paise, paid_at, provider, method, status, refund_status, counted_at, after_handover, package_purchase_id, reference, proof_url, recorded_by_name, accounts_check, price_paise, advance_paise), ' +
+  `package_plans(${PLAN_COLUMNS})`;
 
 /** Rows shown on the screen: purchases, open attempts and attempts closed as Not interested. */
 const SHOWN = 'status.neq.not_paid,closed_at.is.null,closed_reason.eq.not_interested';
@@ -179,6 +181,8 @@ interface RawPurchase {
   calls: { id: string; kind: CallKind; status: string; outcome: CallOutcome | null; due_at: string; closed_at: string | null }[] | null;
   presentation_bookings: (Omit<Presentation, 'counsellor_name' | 'moves'> & { status: string; presentation_booking_moves: PresentationMove[] | null })[] | null;
   package_payments: RawPackagePayment[] | null;
+  /** Custom payment plans of this purchase (every version), as stored. */
+  package_plans: unknown;
 }
 
 export interface RawPackagePayment {
@@ -204,6 +208,8 @@ export interface PackageAmounts {
   price_paise: number;
   first_min_paise: number;
   start_paise: number;
+  /** The standard plan: paid in total before a session. */
+  milestones: Milestone[];
 }
 
 /**
@@ -214,10 +220,11 @@ export const packageAmounts = cache(async (): Promise<PackageAmounts | null> => 
   const { profile } = await requireStaff();
   // The process coordinator needs the amounts too: Team follow-ups shows a purchase journey.
   if (!canViewPurchases(profile.role) && profile.role !== 'pc') return null;
-  const { data, error } = await createAdminClient().from('packages').select('price_paise, first_min_paise, start_paise').eq('is_active', true).maybeSingle();
-  // Before the migration 20261124000000 the two new columns do not exist: no amounts.
+  const { data, error } = await createAdminClient().from('packages').select('price_paise, first_min_paise, start_paise, milestones').eq('is_active', true).maybeSingle();
+  // Before the migration 20261124000000 the new columns do not exist: no amounts.
   if (error || !data) return null;
-  return data as PackageAmounts;
+  const row = data as Omit<PackageAmounts, 'milestones'> & { milestones: unknown };
+  return { ...row, milestones: readMilestones(row.milestones) };
 });
 
 /**
@@ -229,8 +236,11 @@ export function packageState(
   purchase: { amount_paise: number },
   packageCall: { status: string; outcome: CallOutcome | null; closed_at: string | null } | null,
   amounts: PackageAmounts | null,
-  fullView: boolean
+  fullView: boolean,
+  /** The purchase's custom payment plans as stored (package_plans); the one in use sets the start amount. */
+  rawPlans: unknown = null
 ): PackageState {
+  const { plan, plans } = readPlans(rawPlans);
   const paid = payments.filter((p): p is RawPackagePayment & { paid_at: string } => p.status === 'paid' && !!p.paid_at);
   const counted = paid.filter((p) => !p.refund_status && p.counted_at).sort((a, b) => a.counted_at!.localeCompare(b.counted_at!));
   const callStarted = packageCall?.status === 'closed' && (packageCall.outcome === 'package_started' || packageCall.outcome === 'package_paid');
@@ -260,10 +270,13 @@ export function packageState(
       })),
     paid_paise: counted.reduce((sum, p) => sum + p.amount_paise, 0),
     total_paise: total,
-    start_paise: total === null ? null : Math.min(amounts?.start_paise ?? total, total),
+    start_paise: total === null ? null : Math.min(plan?.start_paise ?? amounts?.start_paise ?? total, total),
     started,
     started_at: started ? (callStarted ? packageCall!.closed_at : null) : null,
     complete: fullView || !started,
+    plan,
+    plans,
+    milestones: plan ? plan.milestones : amounts?.milestones ?? [],
   };
 }
 
@@ -323,11 +336,11 @@ async function assessmentProgress(raw: RawPurchase[]): Promise<Map<string, Asses
 async function withNames(db: Db, raw: RawPurchase[], fullView: boolean): Promise<PurchaseRow[]> {
   const counsellorIds = raw.flatMap((r) => (r.presentation_bookings ?? []).filter((b) => b.status === 'booked').map((b) => b.counsellor_id));
   const [names, progress, amounts] = await Promise.all([nameLookup(db, raw, counsellorIds), assessmentProgress(raw), packageAmounts()]);
-  return raw.map(({ purchase_stages, purchase_payments, calls, presentation_bookings, package_payments, client_id, coordinator_id, closed_reason, ...r }) => {
+  return raw.map(({ purchase_stages, purchase_payments, calls, presentation_bookings, package_payments, package_plans, client_id, coordinator_id, closed_reason, ...r }) => {
     const packageCall = (calls ?? []).find((c) => c.kind === 'package') ?? null;
     // The call that closed when the package started: the Pending payment call after a part payment, else the Package call.
     const startCall = (calls ?? []).find((c) => c.kind === 'pending_payment') ?? packageCall;
-    const pkg = packageState(package_payments ?? [], r, startCall, amounts, fullView);
+    const pkg = packageState(package_payments ?? [], r, startCall, amounts, fullView, package_plans);
     const booked = (presentation_bookings ?? []).find((b) => b.status === 'booked');
     const stages = [...(purchase_stages ?? [])].sort((a, b) => a.position - b.position);
     const tries = (purchase_payments ?? [])

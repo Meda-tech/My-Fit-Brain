@@ -10,6 +10,7 @@ import {
   savePackageAmounts,
   type RecordPackageResult,
 } from '../../lib/services/packages';
+import { clearPackagePlan, savePackagePlan, type PlanResult } from '../../lib/services/package-plans';
 import type { PackageBalance } from '../../lib/package';
 
 /**
@@ -63,5 +64,35 @@ export async function savePackageAmountsAction(fields: {
     revalidatePath('/tasks');
     revalidatePath('/crm');
   }
+  return result;
+}
+
+function plansChanged() {
+  revalidatePath('/purchases');
+  revalidatePath('/tasks');
+  revalidatePath('/crm');
+  revalidatePath('/follow-ups');
+}
+
+/**
+ * Custom payment plan of one client package (super admins): the instalments, each "pay this amount before this
+ * session", typed in rupees, and the reason. Replaces the plan in use.
+ */
+export async function savePackagePlanAction(purchaseId: string, rows: { session: string; amount: string }[], reason: string): Promise<PlanResult> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { ok: false, error: blocked };
+  if (typeof purchaseId !== 'string') return { ok: false, error: 'This purchase was not found.' };
+  const result = await savePackagePlan(purchaseId, rows, reason);
+  if (result.ok) plansChanged();
+  return result;
+}
+
+/** Back to the standard payment plan from Settings (super admins), with the reason. */
+export async function clearPackagePlanAction(purchaseId: string, reason: string): Promise<PlanResult> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { ok: false, error: blocked };
+  if (typeof purchaseId !== 'string') return { ok: false, error: 'This purchase was not found.' };
+  const result = await clearPackagePlan(purchaseId, reason);
+  if (result.ok) plansChanged();
   return result;
 }

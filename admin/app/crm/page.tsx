@@ -1,3 +1,4 @@
+import { plansOfPurchases } from '../../lib/services/package-plans';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Package } from 'lucide-react';
@@ -71,9 +72,10 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
   const [all, staff] = await Promise.all([listCrmPackages(), superAdmin ? listCrmStaff() : Promise.resolve([])]);
   const rows = all.filter((r) => !crmFilter || (crmFilter === CRM_NOT_ASSIGNED ? !r.crm_id : r.crm_id === crmFilter));
   const open = sp.open && UUID.test(sp.open) ? all.find((r) => r.id === sp.open) ?? null : null;
-  const [payments, sessions, calls] = open
-    ? await Promise.all([crmPackagePayments(open.parent_purchase_id), packageSessions(open.id), packageCalls(open.id)])
-    : [[], [], []];
+  const [payments, sessions, calls, planMap] = open
+    ? await Promise.all([crmPackagePayments(open.parent_purchase_id), packageSessions(open.id), packageCalls(open.id), plansOfPurchases([open.parent_purchase_id])])
+    : [[], [], [], null];
+  const plans = (open && planMap?.get(open.parent_purchase_id)) || { plan: null, plans: [] };
 
   const now = new Date();
   const href = (openId?: string) => {
@@ -183,7 +185,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
         )}
       </Card>
 
-      {open && <CrmPackagePanel pkg={open} payments={payments} sessions={sessions} calls={calls} closeHref={href()} showCrm={superAdmin} now={now} />}
+      {open && <CrmPackagePanel pkg={open} payments={payments} sessions={sessions} calls={calls} plans={plans} closeHref={href()} showCrm={superAdmin} now={now} />}
     </AdminShell>
   );
 }

@@ -7,6 +7,7 @@
 // the package payments made while that session was the next one, and the CRM calls about that session with every call
 // attempt (Welcome under Session 1; Reminder, Session booking and Instalment under their own session).
 
+import { planEvents, type PackagePlan } from './package-plan';
 import { presentationLabel, type FreeDay, type FreeSlotRow } from './booking';
 import { rupees, type Milestone, type PackagePayment } from './package';
 import { paymentMethodLabel } from '../components/payments/format';
@@ -170,6 +171,8 @@ export interface PackageJourneyInput {
   payments: PackagePayment[];
   /** The CRM calls of the package, with their history. */
   calls?: PackageCall[];
+  /** Every custom payment plan of this package (made, changed, back to standard). */
+  plans?: PackagePlan[];
 }
 
 const slotAt = (date: string, time: string) => new Date(`${date}T${time.slice(0, 8)}+05:30`).toISOString();
@@ -210,6 +213,12 @@ export function buildPackageJourney(input: PackageJourneyInput, now: Date): Sess
         manual ? p.recorded_by_name : null
       )
     );
+  }
+
+  // A custom payment plan (made, changed, ended) sits under the session that was next then, like a payment.
+  for (const e of planEvents(input.plans ?? [])) {
+    const doneBefore = sessions.filter((s) => s.done_at && ms(s.done_at) < ms(e.at)).length;
+    paymentItems[Math.min(doneBefore, total - 1)].push(item(e.at, 'system', e.title, e.detail, e.by));
   }
 
   // A CRM call sits under the session it is about: when it was made, every call attempt, and how it closed.

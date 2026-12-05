@@ -66,6 +66,7 @@ interface TaskPurchase {
   presentation_bookings: { status: string; done_at: string | null; counsellor_id: string }[] | null;
   amount_paise: number;
   package_payments: RawPackagePayment[] | null;
+  package_plans: unknown;
 }
 
 interface RawTask {
@@ -89,7 +90,8 @@ export async function listTasks(opts: { coordinatorId?: string | null }): Promis
       'id, kind, due_at, purchase_id, call_logs(entry), ' +
         'purchases!inner(test_code, phone, client_id, coordinator_id, paid_at, status, amount_paise, purchase_payments(payments(created_at, status, attempt_id)), ' +
         'purchase_stages(stage, done_at), presentation_bookings(status, done_at, counsellor_id), ' +
-        'package_payments!package_payments_purchase_id_fkey(id, amount_paise, paid_at, provider, method, status, refund_status, counted_at, after_handover, package_purchase_id, reference, proof_url, recorded_by_name, accounts_check, price_paise, advance_paise))'
+        'package_payments!package_payments_purchase_id_fkey(id, amount_paise, paid_at, provider, method, status, refund_status, counted_at, after_handover, package_purchase_id, reference, proof_url, recorded_by_name, accounts_check, price_paise, advance_paise), ' +
+        'package_plans(id, instalments, start_paise, total_paise, reason, created_at, created_by_name, ended_at, ended_by_name, ended_reason))'
     )
     .eq('status', 'open')
     // The coordinators' calls only: CRM calls (on Package purchases) are listed by listCrmTasks().
@@ -126,7 +128,7 @@ export async function listTasks(opts: { coordinatorId?: string | null }): Promis
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
     let context: string;
     // An open Package call: what is paid so far for the package (every payment is before the handover here).
-    const pkg = t.kind === 'package' || t.kind === 'pending_payment' ? packageState(p.package_payments ?? [], p, null, amounts, true) : null;
+    const pkg = t.kind === 'package' || t.kind === 'pending_payment' ? packageState(p.package_payments ?? [], p, null, amounts, true, p.package_plans) : null;
     if (t.kind === 'payment') {
       const last = tries.at(-1);
       context = paymentContext(tries.length, last?.created_at ?? t.due_at, last?.status === 'failed', now);

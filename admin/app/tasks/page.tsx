@@ -166,7 +166,7 @@ function CoordinatorButtons({ t, client, staffName, superAdmin }: { t: TaskRow; 
 function CrmButtons({ t, client }: { t: CrmTaskRow; client: string }) {
   return (
     <>
-      {t.kind === 'instalment' && t.paid_paise < t.total_paise && <PackagePaymentDialog purchaseId={t.parent_purchase_id} clientLabel={client} />}
+      {(t.kind === 'instalment' || (t.kind !== 'reminder' && t.needed_paise > 0)) && t.paid_paise < t.total_paise && <PackagePaymentDialog purchaseId={t.parent_purchase_id} clientLabel={client} />}
       {t.kind !== 'reminder' && t.can_book && <BookSessionButton packageId={t.package_id} sessionNo={t.session_no} clientLabel={client} />}
       {t.kind === 'reminder' && t.session_id && t.slot && (
         <BookSessionButton packageId={t.package_id} sessionNo={t.session_no} clientLabel={client} reschedule={{ sessionId: t.session_id, current: t.slot }} />

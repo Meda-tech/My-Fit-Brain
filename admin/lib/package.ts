@@ -3,7 +3,9 @@
 // counts every payment and decides when a package starts (migrations 20261121300000_packages.sql and
 // 20261124000000_package_part_payments_crm.sql).
 
-/** Paid in total before a session (stored and shown only; enforced later, in the CRM phase). */
+import type { PackagePlan } from './package-plan';
+
+/** Paid in total before a session: a session can be booked once this much is paid. */
 export interface Milestone {
   session: number;
   paid_paise: number;
@@ -72,6 +74,12 @@ export interface PackageState {
   started: boolean;
   started_at: string | null;
   complete: boolean;
+  /** The custom payment plan in use, or null: the standard plan from Settings. */
+  plan: PackagePlan | null;
+  /** Every custom plan this purchase ever had, oldest first (for the journey). */
+  plans: PackagePlan[];
+  /** Paid in total before a session, by the plan in force (custom, else Settings). */
+  milestones: Milestone[];
 }
 
 export type PackagePaymentState = 'paid' | 'refund_needed' | 'refunded' | 'failed' | 'not_completed';

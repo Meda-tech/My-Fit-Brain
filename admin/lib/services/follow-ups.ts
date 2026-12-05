@@ -1,4 +1,5 @@
 import 'server-only';
+import { PLAN_COLUMNS, readPlans, type PackagePlan } from '../package-plan';
 import { cache } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '../supabase/server';
@@ -132,6 +133,8 @@ export interface FollowPackageJourney {
   total_paise: number;
   paid_paise: number;
   milestones: { session: number; paid_paise: number }[];
+  /** Every custom payment plan of this package (for the journey lines). */
+  plans: PackagePlan[];
   sessions: PackageSession[];
   payments: PackagePayment[];
   calls: PackageCall[];
@@ -183,6 +186,9 @@ async function readPackageJourney(admin: SupabaseClient, task: FollowTask): Prom
   ]);
   if (!pkg) return null;
   const p = pkg as { id: string; parent_purchase_id: string; amount_paise: number; crm_id: string | null };
+  // The client's own payment plan, when a super admin made one (else the standard plan from Settings).
+  const { data: rawPlans } = await admin.from('package_plans').select(PLAN_COLUMNS).eq('purchase_id', p.parent_purchase_id);
+  const { plan, plans } = readPlans(rawPlans);
 
   type RawPay = Omit<PackagePayment, 'refund_needed' | 'proof_url'> & { refund_status: string | null; counted_at: string | null; package_purchase_id: string | null; sessions: number | null };
   const rawPays = (pays ?? []) as unknown as RawPay[];
@@ -209,7 +215,8 @@ async function readPackageJourney(admin: SupabaseClient, task: FollowTask): Prom
     sessions_total: counted[0]?.sessions ?? 8,
     total_paise: p.amount_paise,
     paid_paise: counted.reduce((sum, x) => sum + x.amount_paise, 0),
-    milestones: readMilestones((settings as { milestones?: unknown } | null)?.milestones)
+    plans,
+    milestones: (plan ? plan.milestones : readMilestones((settings as { milestones?: unknown } | null)?.milestones))
       .map((m) => ({ session: m.session, paid_paise: Math.min(m.paid_paise, p.amount_paise) }))
       .sort((a, b) => a.paid_paise - b.paid_paise),
     sessions: sessionRows.map(({ package_session_moves, ...s }) => ({

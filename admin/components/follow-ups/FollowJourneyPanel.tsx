@@ -137,6 +137,7 @@ export function FollowJourneyPanel({ journey, closeHref, now }: { journey: Follo
               presentation: journey.purchase.presentation,
               packagePayments: journey.purchase.pkg.payments,
               packageStartPaise: journey.purchase.pkg.start_paise,
+              packagePlans: journey.purchase.pkg.plans,
               slotLabel: presentationLabel,
             },
             now
@@ -156,6 +157,7 @@ export function FollowJourneyPanel({ journey, closeHref, now }: { journey: Follo
               sessions: journey.sessions,
               payments: journey.payments,
               calls: journey.calls,
+              plans: journey.plans,
             },
             now
           )}
