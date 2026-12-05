@@ -88,7 +88,11 @@ token table).
 
 ## To paste later, in order
 
-Nothing waiting.
+| # | File | What it does | Check after it |
+|---|---|---|---|
+| 1 | `supabase/migrations/20261205100000_package_plans.sql` | Custom payment plan per client package (super admins): new table `package_plans` and functions; six package functions read the client's own plan before Settings. Removes nothing; no allowed-values list touched. Paste BEFORE the admin app with this step goes live (the Purchases page reads the new table). | `docs/tasks/48-package-plans-verify.sql` (10 rows, all true) |
+
+On staging since 2026-12-05 (branch `step-package-plans`).
 
 (`20261205000000_read_only_mode.sql` went live on 2026-12-05, 11:43 am IST: row 58 above.)
 

@@ -836,6 +836,58 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   the page's logic is pure and tested (`admin/test/follow-ups.test.ts`).
 - Staging: fake PC login `pc@example.com` (`supabase/staging/staging-add-pc-login.sql`).
 
+### Custom payment plans (owner, 2026-12-05; on STAGING only, not on production yet)
+
+- Migration `20261205100000_package_plans.sql`, checks `docs/tasks/48-package-plans-verify.sql` (10 rows), behaviour
+  test `supabase/staging/staging-test-package-plans.sql` (rolled back). New table and functions; six existing functions
+  get the same body plus ONE change (they read the client's own plan before Settings): `package_balance`,
+  `package_settle`, `package_session_blocked`, `crm_calls_sync`, `crm_tasks`, `crm_packages`. No allowed-values list
+  touched; nothing removed. **The client app is not changed.**
+- Every package follows the standard plan from Settings unless a super admin makes a **custom payment plan** for that
+  client's package: a list of instalments, each **"pay ₹X before Session N"**, any sessions, any number of instalments
+  (half before Session 1 and half before Session 5; three parts; one per session; everything first). **Only
+  instalments**: the package price, the advance and the number of sessions never change. No calendar pay-by date
+  (owner): an instalment is tied to a session.
+- **Rules** (form `parsePlan()` in `admin/lib/package-plan.ts` and database `package_plan_save()`, same messages, same
+  test cases): at least one instalment; the first is before Session 1; sessions go up, 1 to the package's sessions;
+  whole rupees above zero; together **exactly** the package amount (₹31,500); a reason (3–300 characters).
+- **Who and when**: super admins only (`package_plan_save()` / `package_plan_clear()`, service role, role checked again),
+  from the moment the report presentation is done, **before or after the handover to CRM**, until the package is paid
+  in full. The client's coordinator and CRM only read it.
+- `package_plans` (by the **assessment** purchase, so a plan can exist before the Package purchase): instalments as
+  typed, milestones (their running total, the same shape as `packages.milestones`), `start_paise` (= the first
+  instalment), reason, who and when. One plan in use per purchase (`ended_at` empty); a new plan ends the old one
+  ("Replaced by a new plan"), **Back to the standard plan** ends it with its own reason. Never changed or removed
+  (trigger). RLS: whoever sees the assessment purchase (super admins, the client's coordinator), and a CRM for their
+  own clients' packages (`crm_plan_purchase_ids()`); counsellors and the PC none; no write rule.
+- **What follows the plan at once** (`package_plan_apply()`):
+  - the **start amount** = the first instalment (`package_balance().start_paise`): "₹X more needed to start sessions",
+    the Pending payment call ("Paid ₹2,000 of ₹15,750"), the second payment's minimum; the first payment minimum is never
+    more than the start amount. A package already paid up to the new start amount **starts when the plan is saved**
+    (Package purchase, CRM, Welcome call);
+  - **which session is locked** and for how much (`package_session_required(session, total, purchase)`,
+    `package_plan_milestones(purchase)`; the 2-argument versions still answer for the standard plan): the milestone of
+    that session or of the nearest earlier instalment; after the last instalment the full amount;
+  - the CRM's **Session booking / Instalment call** after a session is done, its "₹X needed for Session N", the CRM
+    dashboard's next milestone. An open call keeps its name when the plan changes; its line and buttons follow the
+    amount needed now (Add package payment shows on any CRM call whose session still needs money).
+  - Sessions already booked or done stay as they are. A plan may ask for more than is paid: the next session is then
+    locked until it is paid; the package stays started.
+- **Screens**: `components/packages/PaymentPlan.tsx` in the purchase side panel (inside the Package card; Purchases, My
+  tasks) and in the CRM side panel (in place of the old Milestones list): "Payment plan" with a **Standard** / **Custom**
+  pill, each instalment "₹15,750 before Session 5 · paid / ₹X to pay", and for a custom plan who made it, when and why.
+  Super admins: **Make custom plan** / **Change plan** → a dialog with one row per instalment (amount, "Pay before
+  Session N"; the first row is Session 1), Add instalment (filled with what is left), a line that says how much is
+  still to add or too much, the reason, **Save plan**, and **Back to the standard plan** when a custom plan is in use.
+  The standard plan is shown in the same words (`instalmentsOf()` turns Settings' milestones into instalments).
+- **Journeys**: a plan made, changed or ended is a line ("Custom payment plan made · ₹15,750 before Session 1 · … ·
+  Reason: …", who) under the Package call or the Pending payment call (purchase journey) and under the session that
+  was next then (package journey); `planEvents()`. Team follow-ups shows the same lines and uses the plan's amounts.
+- Services: `lib/services/package-plans.ts` (`savePackagePlan`, `clearPackagePlan`, `plansOfPurchases`), actions in
+  `app/purchases/package-actions.ts` (both guarded by Read-only mode). `packageState()` carries `plan`, `plans` and
+  `milestones` (the plan in force). Tests `admin/test/package-plan.test.ts`.
+- Staging has two demo plans: Sana Test (two halves, before the handover) and Uma Test (three parts after the handover).
+
 ### Read-only mode (owner, 2026-12-05)
 
 - Migration `20261205000000_read_only_mode.sql`, checks `docs/tasks/47-read-only-mode-verify.sql`. New tables only;
@@ -1250,4 +1302,8 @@ existing migrations, `.env*` files.
   pushed): `20261205000000_read_only_mode.sql` on production before the admin app, check 47 all true (6/6), the switch
   off; run by Claude with the owner's permission for that go-live only, after a backup
   (`D:\Tech\Meda\backups\prod-2026-12-05-1142`). From then on the owner runs production SQL again.
+- **On staging, waiting for the owner's test: custom payment plans** (2026-12-05; branch `step-package-plans`):
+  `20261205100000_package_plans.sql` on staging, check 48 all true (10/10), the behaviour test and every older package
+  test pass. Production: paste the file (listed in `docs/deploy/production-log.md`) BEFORE the admin app goes live.
+  After it: the data update from the team's sheet (see `data-update/`, local only).
 - Next: Task 07 — polish.
