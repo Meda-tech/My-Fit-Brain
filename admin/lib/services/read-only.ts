@@ -2,7 +2,7 @@ import { cache } from 'react';
 import { createClient } from '../supabase/server';
 import { createAdminClient } from '../supabase/admin';
 import { getCurrentStaff, requireStaff } from '../auth';
-import { READ_ONLY_MESSAGE, READ_ONLY_OFF, isBlocked, type ReadOnlyState } from '../read-only';
+import { READ_ONLY_OFF, isBlocked, refusalFor, type ReadOnlyState } from '../read-only';
 
 // Read-only mode (migration 20261205000000_read_only_mode.sql). The switch is read with the staff member's own
 // session (RLS: every active staff member); only read_only_set() changes it, for a super admin.
@@ -16,15 +16,15 @@ export const getReadOnly = cache(async (): Promise<ReadOnlyState> => {
 });
 
 /**
- * The guard at the top of every admin save (server action): the read-only message when the signed-in staff member
- * may not change anything now, else null. Super admins are never blocked. A visitor who is not signed in gets null
- * here: the service behind the action refuses them as before.
+ * The guard at the top of every admin save (server action): the read-only message while read-only mode is on, for
+ * everyone, super admins included; else null. A visitor who is not signed in gets null here: the service behind the
+ * action refuses them as before. The switch itself (setReadOnly) is the one save it never guards.
  */
 export async function readOnlyRefusal(): Promise<string | null> {
   const staff = await getCurrentStaff();
-  if (!staff || staff.isSuperAdmin) return null;
+  if (!staff) return null;
   const state = await getReadOnly();
-  return isBlocked(state, staff.profile.role) ? READ_ONLY_MESSAGE : null;
+  return isBlocked(state) ? refusalFor(staff.profile.role) : null;
 }
 
 /** Settings: switch read-only mode on or off (super admins; the database checks again). */

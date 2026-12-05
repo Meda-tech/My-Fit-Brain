@@ -847,11 +847,15 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   role, checks for an active super admin) changes it.
 - While on: every admin page shows a teal banner (`ReadOnlyBanner` in `AdminShellClient`): to the team "Data is being
   updated. You can only read for now." with "note it in your own notes and add it once the update is done"; to super
-  admins "Read-only mode is on. The team can only read." **Super admins can still make changes.** Every server action
-  that saves starts with `readOnlyRefusal()` (`lib/services/read-only.ts`), which refuses coordinators, CRM,
-  counsellors and the PC with `READ_ONLY_MESSAGE` (shown where the form shows its errors); actions that only read are
-  listed in `admin/test/read-only.test.ts`, which fails for any new save action without the guard. The client app,
-  Razorpay payments and the webhook, and the automatic calls (triggers, `calls_sync()`) are not affected.
+  admins "Read-only mode is on. Nobody can add or change anything." **Nobody can save, super admins included**
+  (owner, 2026-12-05: "admin also need to first switch it off"); the switch is the one save that still works. Every
+  server action that saves starts with `readOnlyRefusal()` (`lib/services/read-only.ts`): the team gets
+  `READ_ONLY_MESSAGE`, a super admin `READ_ONLY_MESSAGE_SUPER_ADMIN` ("Switch it off in Settings first."), shown where
+  the form shows its errors. **Buttons stay visible and are not greyed out** (owner): the refusal comes on Save.
+  Actions that only read are listed in `admin/test/read-only.test.ts`, which fails for any new save action without
+  the guard. The client app, Razorpay payments and the webhook, and the automatic calls (triggers, `calls_sync()`) are
+  not affected. (The migration's comments still say super admins may change data: written before this decision; the
+  database part is the same either way.)
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 

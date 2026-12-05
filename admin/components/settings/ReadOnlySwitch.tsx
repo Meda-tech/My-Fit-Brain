@@ -7,8 +7,8 @@ import { setReadOnlyAction } from '../../app/settings/actions';
 import { formatDateTime } from '../payments/format';
 import type { ReadOnlyState } from '../../lib/read-only';
 
-// Settings → Read-only mode (super admins). On: the team can read every page but not add or change anything, and
-// every page shows a banner. Super admins can still make changes.
+// Settings → Read-only mode (super admins). On: everyone can read every page but nobody can add or change anything,
+// super admins included, and every page shows a banner. This switch is the one thing that still works.
 export function ReadOnlySwitch({ state }: { state: ReadOnlyState }) {
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -39,7 +39,7 @@ export function ReadOnlySwitch({ state }: { state: ReadOnlyState }) {
           )}
         >
           {state.on ? <Lock size={15} strokeWidth={2} aria-hidden /> : <LockOpen size={15} strokeWidth={2} aria-hidden />}
-          {state.on ? 'On: the team can only read' : 'Off: everyone works as usual'}
+          {state.on ? 'On: everyone can only read' : 'Off: everyone works as usual'}
         </span>
         {state.changedAt && (
           <span className="text-[13px] text-ink-muted">
@@ -51,13 +51,13 @@ export function ReadOnlySwitch({ state }: { state: ReadOnlyState }) {
 
       {state.on ? (
         <Button type="button" variant="secondary" size="sm" loading={saving} loadingText="Switching off…" onClick={() => change(false)}>
-          Switch off: let the team work again
+          Switch off: allow changes again
         </Button>
       ) : confirming ? (
         <div className="rounded-input border border-sand bg-cream p-4">
           <p className="m-0 mb-3 text-[14px] text-ink-soft">
-            Coordinators, CRM, counsellors and the process coordinator will see a banner and will not be able to add or
-            change anything until you switch it off. Clients, payments and automatic calls are not affected.
+            Every staff member, super admins included, will see a banner and will not be able to add or change anything
+            until it is switched off. Clients, payments and automatic calls are not affected.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" loading={saving} loadingText="Switching on…" onClick={() => change(true)}>

@@ -25,8 +25,8 @@ export default async function SettingsPage() {
       <Card className="mb-6 max-w-180 p-5 sm:p-6">
         <h2 className="m-0 mb-1 text-[20px] font-semibold text-teal">Read-only mode</h2>
         <p className="m-0 mb-5 text-[13px] text-ink-muted">
-          While data is being updated: the team can open and read every page, but cannot add or change anything. Super
-          admins can still make changes.
+          While data is being updated: everyone can open and read every page, but nobody can add or change anything,
+          super admins included. Switch it off to make changes.
         </p>
         <ReadOnlySwitch state={readOnly} />
       </Card>

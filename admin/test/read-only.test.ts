@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { isBlocked } from '../lib/read-only';
+import { READ_ONLY_MESSAGE, READ_ONLY_MESSAGE_SUPER_ADMIN, isBlocked, refusalFor } from '../lib/read-only';
 
 describe('read-only mode: who is blocked', () => {
-  it('everyone but super admins while it is on', () => {
-    for (const role of ['coordinator', 'counsellor', 'crm', 'pc']) expect(isBlocked({ on: true }, role)).toBe(true);
-    expect(isBlocked({ on: true }, 'super_admin')).toBe(false);
+  it('everyone while it is on, super admins included; nobody while it is off', () => {
+    expect(isBlocked({ on: true })).toBe(true);
+    expect(isBlocked({ on: false })).toBe(false);
   });
-  it('nobody while it is off', () => {
-    for (const role of ['super_admin', 'coordinator', 'counsellor', 'crm', 'pc']) expect(isBlocked({ on: false }, role)).toBe(false);
+  it('a super admin is told to switch it off in Settings; the team to note it down', () => {
+    expect(refusalFor('super_admin')).toBe(READ_ONLY_MESSAGE_SUPER_ADMIN);
+    for (const role of ['coordinator', 'counsellor', 'crm', 'pc']) expect(refusalFor(role)).toBe(READ_ONLY_MESSAGE);
   });
 });
 
@@ -22,7 +23,7 @@ const READS = new Set([
   'packageBalanceAction',
   'packageReferenceUsedAction',
   'referenceUsedAction',
-  // Settings: the switch itself (super admins only, never blocked).
+  // Settings: the switch itself (super admins only), the one save that works while read-only mode is on.
   'setReadOnlyAction',
 ]);
 
