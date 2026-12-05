@@ -205,7 +205,7 @@ export function AdminShellClient({
         </div>
 
         {/* Navigation */}
-        <nav aria-label="Main administration" className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
+        <nav aria-label="Main administration" className="sidebar-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
           <p
             className={cn(
               'h-8 pl-4.5 pt-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-mist/80',
