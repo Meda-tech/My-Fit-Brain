@@ -1,5 +1,6 @@
 'use server';
 
+import { readOnlyRefusal } from '../../lib/services/read-only';
 import { revalidatePath } from 'next/cache';
 import {
   packageBalanceFor,
@@ -21,6 +22,8 @@ export async function packageBalanceAction(purchaseId: string): Promise<PackageB
 }
 
 export async function recordPackagePaymentAction(purchaseId: string, form: FormData): Promise<RecordPackageResult> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { ok: false, error: blocked };
   const result = await recordPackagePayment(purchaseId, form);
   if (result.ok) {
     revalidatePath('/purchases');
@@ -38,6 +41,8 @@ export async function packageReferenceUsedAction(reference: string): Promise<num
 }
 
 export async function savePackageAction(fields: { name: string; sessions: string; frequency: string; price: string }): Promise<{ success: boolean; error?: string }> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const result = await savePackage(fields);
   if (result.success) revalidatePath('/settings');
   return result;
@@ -49,6 +54,8 @@ export async function savePackageAmountsAction(fields: {
   start: string;
   milestones: { session: string; amount: string }[];
 }): Promise<{ success: boolean; error?: string }> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const result = await savePackageAmounts(fields);
   if (result.success) {
     revalidatePath('/settings');

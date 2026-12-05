@@ -29,11 +29,14 @@ import { StaffRole } from '../lib/types';
 import { ROLE_LABELS } from '../lib/roles';
 import { Footer, Logo, cn } from './brand';
 import { SIDEBAR_COOKIE } from './sidebar-cookie';
+import { ReadOnlyBanner } from './ReadOnlyBanner';
 
 interface AdminShellClientProps {
   fullName: string;
   role: StaffRole;
   initialCollapsed: boolean;
+  /** Read-only mode is on (Settings): every page shows the banner. */
+  readOnly?: boolean;
   children: React.ReactNode;
 }
 
@@ -70,6 +73,7 @@ export function AdminShellClient({
   fullName,
   role,
   initialCollapsed,
+  readOnly = false,
   children,
 }: AdminShellClientProps) {
   const pathname = usePathname();
@@ -377,6 +381,7 @@ export function AdminShellClient({
           'print:min-h-0 print:pl-0'
         )}
       >
+        {readOnly && <ReadOnlyBanner superAdmin={isSuperAdmin} />}
         <main className="mx-auto w-full min-w-0 max-w-300 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-10 print:max-w-none print:p-0">
           {children}
         </main>

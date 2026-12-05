@@ -87,7 +87,9 @@ token table).
 
 ## To paste later, in order
 
-Nothing waiting.
+| # | File | What it does | Checks |
+|---|---|---|---|
+| 1 | `supabase/migrations/20261205000000_read_only_mode.sql` | Read-only mode switch for Settings (owner, 2026-12-05). Removes nothing; two new tables, one new function. Paste **before** the admin app with the switch goes live (the app reads the new table on every page; without it the banner simply never shows). | `docs/tasks/47-read-only-mode-verify.sql` (6 rows, all true) |
 
 (`20261204000000_presentation_reschedule.sql` went live on 2026-12-04, 4:02 pm IST: row 57 above.)
 

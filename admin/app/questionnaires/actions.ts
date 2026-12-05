@@ -1,5 +1,6 @@
 'use server';
 
+import { readOnlyRefusal } from '../../lib/services/read-only';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { Issue } from '@mfb/questionnaire';
@@ -12,6 +13,8 @@ export interface FormState {
 }
 
 export async function createQuestionnaireAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { error: blocked };
   const error = await createQuestionnaire({
     code: String(formData.get('code') ?? ''),
     name_en: String(formData.get('name_en') ?? ''),
@@ -23,6 +26,8 @@ export async function createQuestionnaireAction(_prev: FormState, formData: Form
 }
 
 export async function importJsonAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { error: blocked };
   const { profile } = await requireStaff();
   const code = String(formData.get('code') ?? '');
   const json = String(formData.get('json') ?? '').trim();
@@ -33,6 +38,8 @@ export async function importJsonAction(_prev: FormState, formData: FormData): Pr
 }
 
 export async function saveClientDetailsAction(code: string, list: { id: string; text: { en: string; hi: string | null } }[]): Promise<FormState> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { error: blocked };
   const outcome = await saveClientDetails(code, list);
   if (!outcome.ok) return { error: 'The client details could not be saved. Fix these and try again:', errors: outcome.errors };
   revalidatePath(`/questionnaires/${code}`);
@@ -40,6 +47,8 @@ export async function saveClientDetailsAction(code: string, list: { id: string; 
 }
 
 export async function publishAction(formData: FormData): Promise<void> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return;
   const { profile } = await requireStaff();
   const code = String(formData.get('code') ?? '');
   const versionId = String(formData.get('versionId') ?? '');
@@ -48,6 +57,8 @@ export async function publishAction(formData: FormData): Promise<void> {
 }
 
 export async function setActiveAction(formData: FormData): Promise<void> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return;
   const code = String(formData.get('code') ?? '');
   await setQuestionnaireActive(code, formData.get('active') === 'on');
   revalidatePath('/questionnaires');

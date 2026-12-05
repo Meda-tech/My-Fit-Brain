@@ -1,9 +1,12 @@
 'use server';
 
+import { readOnlyRefusal } from '../../lib/services/read-only';
 import { revalidatePath } from 'next/cache';
 import { activeCounsellors, markPresentationDone, markPresentationDoneByAdmin } from '../../lib/services/presentations';
 
 export async function markPresentationDoneAction(bookingId: string): Promise<{ success: boolean; error?: string }> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const result = await markPresentationDone(bookingId);
   if (result.success) {
     revalidatePath('/presentations');
@@ -24,6 +27,8 @@ export async function markPresentationDoneByAdminAction(input: {
   counsellorId: string;
   date: string;
 }): Promise<{ success: boolean; error?: string }> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const result = await markPresentationDoneByAdmin(input);
   if (result.success) {
     revalidatePath('/presentations');

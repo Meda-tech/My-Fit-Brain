@@ -1,5 +1,6 @@
 'use server';
 
+import { readOnlyRefusal } from '../../lib/services/read-only';
 import { createClientRecord } from '../../lib/services/clients';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -14,6 +15,8 @@ export async function createClientAction(
   prevState: ActionState | null,
   formData: FormData
 ): Promise<ActionState> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const fullName = (formData.get('fullName') as string) || '';
   const phone = (formData.get('phone') as string) || '';
   const gender = (formData.get('gender') as string) || '';

@@ -8,18 +8,28 @@ import { PackageAmountsForm } from '../../components/packages/PackageAmountsForm
 import { formatDateTime } from '../../components/payments/format';
 import { ASSESSMENT_PRICE_PAISE } from '../../lib/offline-payments';
 import { getPackage } from '../../lib/services/packages';
+import { getReadOnly } from '../../lib/services/read-only';
+import { ReadOnlySwitch } from '../../components/settings/ReadOnlySwitch';
 
 export const dynamic = 'force-dynamic';
 
-// Settings (super admins only). For now: the package offered after the report presentation.
+// Settings (super admins only): read-only mode, and the package offered after the report presentation.
 export default async function SettingsPage() {
   const { profile } = await requireStaff();
   if (profile.role !== 'super_admin') redirect('/dashboard');
-  const settings = await getPackage();
+  const [settings, readOnly] = await Promise.all([getPackage(), getReadOnly()]);
 
   return (
     <AdminShell fullName={profile.full_name} role={profile.role}>
-      <PageHeader title="Settings" description="The package offered to a client after their report presentation." />
+      <PageHeader title="Settings" description="Read-only mode, and the package offered to a client after their report presentation." />
+      <Card className="mb-6 max-w-180 p-5 sm:p-6">
+        <h2 className="m-0 mb-1 text-[20px] font-semibold text-teal">Read-only mode</h2>
+        <p className="m-0 mb-5 text-[13px] text-ink-muted">
+          While data is being updated: the team can open and read every page, but cannot add or change anything. Super
+          admins can still make changes.
+        </p>
+        <ReadOnlySwitch state={readOnly} />
+      </Card>
       <Card className="max-w-180 p-5 sm:p-6">
         <h2 className="m-0 mb-1 text-[20px] font-semibold text-teal">Package</h2>
         {settings ? (

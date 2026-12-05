@@ -1,5 +1,6 @@
 'use server';
 
+import { readOnlyRefusal } from '../../../lib/services/read-only';
 import { revalidatePath } from 'next/cache';
 import { recordOfflinePayment, referenceUses, type RecordResult } from '../../../lib/services/offline-payments';
 
@@ -7,6 +8,8 @@ import { recordOfflinePayment, referenceUses, type RecordResult } from '../../..
 // plain sentences.
 
 export async function recordOfflinePaymentAction(clientId: string, form: FormData): Promise<RecordResult> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { ok: false, error: blocked };
   const result = await recordOfflinePayment(clientId, form);
   if (result.ok) {
     revalidatePath(`/clients/${clientId}`);

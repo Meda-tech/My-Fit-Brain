@@ -1,5 +1,6 @@
 'use server';
 
+import { readOnlyRefusal } from '../../lib/services/read-only';
 import { revalidatePath } from 'next/cache';
 import { bookSession, moveSession, sessionOptions, type SessionSlotInput } from '../../lib/services/sessions';
 import type { SessionOptions } from '../../lib/sessions';
@@ -23,12 +24,16 @@ function refresh() {
 }
 
 export async function bookSessionAction(input: SessionSlotInput): Promise<{ success: boolean; error?: string }> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const result = await bookSession(input);
   if (result.success) refresh();
   return result;
 }
 
 export async function moveSessionAction(input: SessionSlotInput): Promise<{ success: boolean; error?: string }> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const result = await moveSession(input);
   if (result.success) refresh();
   return result;

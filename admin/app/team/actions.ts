@@ -1,5 +1,6 @@
 'use server';
 
+import { readOnlyRefusal } from '../../lib/services/read-only';
 import {
   createTeamMember,
   toggleTeamMemberStatus,
@@ -23,6 +24,8 @@ export async function createTeamMemberAction(
   prevState: TeamActionState | null,
   formData: FormData
 ): Promise<TeamActionState> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const email = (formData.get('email') as string) || '';
   const fullName = (formData.get('fullName') as string) || '';
   const password = (formData.get('password') as string) || '';
@@ -46,6 +49,8 @@ export async function toggleStatusAction(
   profileId: string,
   newStatus: boolean
 ): Promise<TeamActionState> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const result = await toggleTeamMemberStatus(profileId, newStatus);
   if (!result.success) {
     return { success: false, error: result.error };
@@ -60,6 +65,8 @@ export async function moveClientsAction(
   toId: string,
   role: 'coordinator' | 'counsellor' | 'crm'
 ): Promise<TeamActionState> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   if (role === 'crm') {
     const result = await moveCrmClients(fromId, toId);
     if (!result.success || !result.data) {
@@ -99,6 +106,8 @@ export async function resetPasswordAction(
   profileId: string,
   newPassword: string
 ): Promise<TeamActionState> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
   const result = await resetTeamMemberPassword(profileId, newPassword);
   if (!result.success) {
     return { success: false, error: result.error };

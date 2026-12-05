@@ -836,6 +836,23 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   the page's logic is pure and tested (`admin/test/follow-ups.test.ts`).
 - Staging: fake PC login `pc@example.com` (`supabase/staging/staging-add-pc-login.sql`).
 
+### Read-only mode (owner, 2026-12-05)
+
+- Migration `20261205000000_read_only_mode.sql`, checks `docs/tasks/47-read-only-mode-verify.sql`. New tables only;
+  nothing existing changed. Made for entering the team's Google Sheet data into the system without the team changing
+  the same purchases at the same time.
+- Admin → Settings → **Read-only mode** (super admins only): Switch on (with a confirm) / Switch off, shows who
+  switched it and when. `read_only_mode` (one row; every active staff member reads it, RLS `is_active_staff()`),
+  `read_only_mode_log` (every switch; super admins read it; never changed or removed); only `read_only_set()` (service
+  role, checks for an active super admin) changes it.
+- While on: every admin page shows a teal banner (`ReadOnlyBanner` in `AdminShellClient`): to the team "Data is being
+  updated. You can only read for now." with "note it in your own notes and add it once the update is done"; to super
+  admins "Read-only mode is on. The team can only read." **Super admins can still make changes.** Every server action
+  that saves starts with `readOnlyRefusal()` (`lib/services/read-only.ts`), which refuses coordinators, CRM,
+  counsellors and the PC with `READ_ONLY_MESSAGE` (shown where the form shows its errors); actions that only read are
+  listed in `admin/test/read-only.test.ts`, which fails for any new save action without the guard. The client app,
+  Razorpay payments and the webhook, and the automatic calls (triggers, `calls_sync()`) are not affected.
+
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
 - Migration `20261121600000_counsellor_clients.sql`, checks `docs/tasks/30-counsellor-clients-verify.sql`, behaviour
@@ -1225,4 +1242,6 @@ existing migrations, `.env*` files.
   `20261204000000_presentation_reschedule.sql` on production before the admin app, check 46 all true (25, 30 too); run
   by Claude with the owner's permission for that go-live only, after a backup (`D:\Tech\Meda\backups\prod-2026-12-04-1601`).
   From then on the owner runs production SQL again.
+- Built on staging: **Read-only mode** (2026-12-05, branch `step-read-only-mode`): `20261205000000_read_only_mode.sql`
+  waits in `docs/deploy/production-log.md` under "To paste later".
 - Next: Task 07 — polish.
