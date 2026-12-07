@@ -130,9 +130,6 @@ export const translations = {
       paymentIncludes: 'Includes the assessment and one consultation with a qualified counsellor.',
       pay: 'Pay {price}',
       paySecure: 'Secure payment by Razorpay. You can pay by UPI, card, net banking or wallet.',
-      payAgree: 'By paying, you agree to our {terms} and {refund}. Payments are non-refundable.',
-      payTerms: 'Terms & Conditions',
-      payRefund: 'Refund Policy',
       payFailed: 'The payment did not go through. You can try again.',
       payPending: 'We are confirming your payment. This can take a few minutes. Your assessment will appear on Home once it is confirmed.',
       payError: 'Something went wrong. If money was deducted, your assessment will appear on Home within a few minutes.',
@@ -172,6 +169,16 @@ export const translations = {
       stoppedClose: 'Close',
       error: 'Something went wrong. Please try again.',
       notFound: 'This assessment could not be found.',
+    },
+    // The required tick box at registration and on every payment screen (components/PolicyConsent.tsx).
+    // {terms} {privacy} {refund} become links to the policy pages.
+    consent: {
+      pay: 'I have read and agree to the {terms}, {privacy} and {refund}.',
+      register: 'I have read and agree to the {terms} and {privacy}.',
+      terms: 'Terms & Conditions',
+      privacy: 'Privacy Policy',
+      refund: 'Refund Policy',
+      required: 'Please tick the box to continue.',
     },
     // Public pay link (pay first, log in later).
     pay: {
@@ -367,9 +374,6 @@ export const translations = {
       paymentIncludes: 'इसमें असेसमेंट और एक योग्य काउंसलर के साथ एक परामर्श शामिल है।',
       pay: '{price} का भुगतान करें',
       paySecure: 'Razorpay द्वारा सुरक्षित भुगतान। आप UPI, कार्ड, नेट बैंकिंग या वॉलेट से भुगतान कर सकते हैं।',
-      payAgree: 'भुगतान करके आप हमारे {terms} और {refund} से सहमत होते हैं। भुगतान वापस नहीं होता।',
-      payTerms: 'नियम और शर्तों',
-      payRefund: 'रिफ़ंड नीति',
       payFailed: 'भुगतान नहीं हो सका। आप फिर से कोशिश कर सकते हैं।',
       payPending: 'हम आपके भुगतान की पुष्टि कर रहे हैं। इसमें कुछ मिनट लग सकते हैं। पुष्टि होते ही आपका असेसमेंट होम पर दिखेगा।',
       payError: 'कुछ गड़बड़ हो गई। अगर पैसे कट गए हैं, तो कुछ ही मिनट में आपका असेसमेंट होम पर दिखेगा।',
@@ -409,6 +413,14 @@ export const translations = {
       stoppedClose: 'बंद करें',
       error: 'कुछ गड़बड़ हो गई। कृपया फिर से प्रयास करें।',
       notFound: 'यह असेसमेंट नहीं मिला।',
+    },
+    consent: {
+      pay: 'मैंने {terms}, {privacy} और {refund} पढ़ ली हैं और मैं इनसे सहमत हूँ।',
+      register: 'मैंने {terms} तथा {privacy} पढ़ ली हैं और मैं इनसे सहमत हूँ।',
+      terms: 'नियम और शर्तें',
+      privacy: 'गोपनीयता नीति',
+      refund: 'रिफ़ंड नीति',
+      required: 'आगे बढ़ने के लिए कृपया बॉक्स पर टिक करें।',
     },
     pay: {
       phoneHint: 'क्या यह आपका WhatsApp नंबर है? आप इसी से लॉग इन करेंगे।',

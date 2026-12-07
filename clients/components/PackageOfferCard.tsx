@@ -1,12 +1,12 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, CalendarDays, CheckCircle2, Info, Lock, Repeat } from 'lucide-react';
 import { useLanguage } from './LanguageProvider';
 import { translations } from '../lib/i18n';
 import { Button, Card, Notice } from './brand';
+import { PolicyConsent } from './PolicyConsent';
 import type { PackageOfferCard as Offer, PackagePaidCard as Paid } from '../lib/package/server';
 
 // The package offer on Home (step 6): shown once the client's report presentation is done, until the package is
@@ -84,6 +84,11 @@ export function PackageOfferCard({ offer, enabled, prefillName }: { offer: Offer
   const { lang } = useLanguage();
   const t = translations[lang];
   const [status, setStatus] = useState<Status>(enabled ? 'idle' : 'closed');
+  /** The required tick box (Terms, Privacy, Refund Policy). The order route refuses an order without it. */
+  const [agreed, setAgreed] = useState(false);
+  const [consentMissing, setConsentMissing] = useState(false);
+  // Home can show more than one offer (one per assessment purchase).
+  const consentId = `package-consent-${offer.purchaseId}`;
   const verifying = useRef(false);
 
   const verify = async (result: RazorpaySuccess) => {
@@ -110,12 +115,17 @@ export function PackageOfferCard({ offer, enabled, prefillName }: { offer: Offer
   };
 
   const pay = async () => {
+    if (!agreed) {
+      setConsentMissing(true);
+      document.getElementById(consentId)?.focus();
+      return;
+    }
     setStatus('busy');
     try {
       const res = await fetch('/api/package/order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ purchaseId: offer.purchaseId }),
+        body: JSON.stringify({ purchaseId: offer.purchaseId, agreed }),
       });
       const order = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -127,6 +137,12 @@ export function PackageOfferCard({ offer, enabled, prefillName }: { offer: Offer
         contact?: string;
       };
       if (!order.ok) {
+        if (order.code === 'CONSENT_REQUIRED') {
+          setAgreed(false);
+          setConsentMissing(true);
+          setStatus('idle');
+          return;
+        }
         // The offer is gone (paid meanwhile, e.g. recorded by the team): show what is true now.
         if (order.code === 'NOT_FOUND') {
           router.refresh();
@@ -234,27 +250,24 @@ export function PackageOfferCard({ offer, enabled, prefillName }: { offer: Offer
 
         {status !== 'closed' && status !== 'pending' && status !== 'duplicate' && (
           <>
-            <Button className="mt-5" fullWidth onClick={pay} loading={status === 'busy'} loadingText={t.assess.paying}>
+            <PolicyConsent
+              id={consentId}
+              lang={lang}
+              kind="pay"
+              className="mt-5"
+              checked={agreed}
+              onChange={(on) => {
+                setAgreed(on);
+                if (on) setConsentMissing(false);
+              }}
+              showError={consentMissing}
+            />
+            <Button className="mt-4" fullWidth onClick={pay} loading={status === 'busy'} loadingText={t.assess.paying}>
               {t.assess.pay.replace('{price}', offer.amount)}
             </Button>
             <p className="mt-3 flex items-start gap-2 text-[13px] leading-5 text-ink-muted">
               <Lock size={14} strokeWidth={2} className="mt-0.5 shrink-0 text-teal" aria-hidden />
               <span>{t.assess.paySecure}</span>
-            </p>
-            <p className="mt-2 text-[13px] leading-5 text-ink-muted">
-              {t.assess.payAgree.split(/(\{terms\}|\{refund\})/).map((part, i) =>
-                part === '{terms}' ? (
-                  <Link key={i} href="/terms" className="font-medium text-teal underline underline-offset-2">
-                    {t.assess.payTerms}
-                  </Link>
-                ) : part === '{refund}' ? (
-                  <Link key={i} href="/refund-policy" className="font-medium text-teal underline underline-offset-2">
-                    {t.assess.payRefund}
-                  </Link>
-                ) : (
-                  part
-                )
-              )}
             </p>
           </>
         )}

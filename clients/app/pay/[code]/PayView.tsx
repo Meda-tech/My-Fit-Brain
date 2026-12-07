@@ -1,7 +1,6 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowRight, CheckCircle2, Info, Lock } from 'lucide-react';
 import { useLanguage } from '../../../components/LanguageProvider';
@@ -11,6 +10,7 @@ import { LOGIN_PHONE_KEY } from '../../../lib/login-phone';
 import { pick, type Text } from '@mfb/questionnaire';
 import { Button, Card, Logo, Notice, inputGroupClasses, labelClasses } from '../../../components/brand';
 import { FeatureList, PriceTag } from '../../../components/AssessmentOffer';
+import { PolicyConsent } from '../../../components/PolicyConsent';
 
 // Pay first, log in later. The server creates the order (/api/payments/order) and verifies the result
 // (/api/payments/verify); this screen only asks the phone number, opens the checkout and reports back.
@@ -84,6 +84,9 @@ export function PayView({
   const title = pick(name, lang);
   const [status, setStatus] = useState<Status>(paused ? 'paused' : enabled ? 'idle' : 'closed');
   const [rawPhone, setRawPhone] = useState('');
+  /** The required tick box (Terms, Privacy, Refund Policy). The order route refuses an order without it. */
+  const [agreed, setAgreed] = useState(false);
+  const [consentMissing, setConsentMissing] = useState(false);
   /** Masked number shown after a successful payment. */
   const [paidFor, setPaidFor] = useState<string | null>(null);
   const verifying = useRef(false);
@@ -119,12 +122,17 @@ export function PayView({
   const pay = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!phone.valid) return;
+    if (!agreed) {
+      setConsentMissing(true);
+      document.getElementById('pay-consent')?.focus();
+      return;
+    }
     setStatus('busy');
     try {
       const res = await fetch('/api/payments/order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, phone: phone.normalized }),
+        body: JSON.stringify({ code, phone: phone.normalized, agreed }),
       });
       const order = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -137,6 +145,12 @@ export function PayView({
         contact?: string;
       };
       if (!order.ok) {
+        if (order.code === 'CONSENT_REQUIRED') {
+          setAgreed(false);
+          setConsentMissing(true);
+          setStatus('idle');
+          return;
+        }
         setStatus(
           order.code === 'NOT_CONFIGURED' ? 'closed' : order.code === 'PAUSED' ? 'paused' : order.code === 'RATE_LIMITED' ? 'limited' : 'error'
         );
@@ -342,9 +356,22 @@ export function PayView({
             </div>
           )}
 
+          <PolicyConsent
+            id="pay-consent"
+            lang={lang}
+            kind="pay"
+            className="mt-5"
+            checked={agreed}
+            onChange={(on) => {
+              setAgreed(on);
+              if (on) setConsentMissing(false);
+            }}
+            showError={consentMissing}
+          />
+
           <Button
             type="submit"
-            className="mt-6"
+            className="mt-5"
             fullWidth
             loading={status === 'busy'}
             loadingText={t.assess.paying}
@@ -355,21 +382,6 @@ export function PayView({
           <p className="mt-3 flex items-start gap-2 text-[13px] leading-5 text-ink-muted">
             <Lock size={14} strokeWidth={2} className="mt-0.5 shrink-0 text-teal" aria-hidden />
             <span>{t.assess.paySecure}</span>
-          </p>
-          <p className="mt-2 text-[13px] leading-5 text-ink-muted">
-            {t.assess.payAgree.split(/(\{terms\}|\{refund\})/).map((part, i) =>
-              part === '{terms}' ? (
-                <Link key={i} href="/terms" className="font-medium text-teal underline underline-offset-2">
-                  {t.assess.payTerms}
-                </Link>
-              ) : part === '{refund}' ? (
-                <Link key={i} href="/refund-policy" className="font-medium text-teal underline underline-offset-2">
-                  {t.assess.payRefund}
-                </Link>
-              ) : (
-                part
-              )
-            )}
           </p>
         </form>
       )}

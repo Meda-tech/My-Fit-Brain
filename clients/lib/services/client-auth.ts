@@ -131,6 +131,8 @@ export interface RegisterClientInput {
   city?: string;
   state?: string;
   email?: string;
+  /** The ticked box: Terms & Conditions and Privacy Policy. Required, except for the under-18 stop. */
+  agreed?: boolean;
 }
 
 // Error codes map to calm, translated messages in the UI. Raw database errors are only logged.
@@ -140,6 +142,7 @@ export type RegisterErrorCode =
   | 'relationshipStatus'
   | 'age'
   | 'email'
+  | 'terms'
   | 'phoneTaken'
   | 'generic';
 
@@ -210,6 +213,12 @@ export async function completeRegistration(
   const email = input.email?.trim() || null;
   if (email && !EMAIL_PATTERN.test(email)) {
     return { success: false, error: 'email' };
+  }
+
+  // No client record without the ticked box (Terms & Conditions, Privacy Policy). The under-18 stop above does
+  // not need it: it saves no client record.
+  if (input.agreed !== true) {
+    return { success: false, error: 'terms' };
   }
 
   const supabase = await createClient();

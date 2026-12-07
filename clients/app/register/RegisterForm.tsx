@@ -20,6 +20,7 @@ import {
   inputClasses,
   labelClasses,
 } from '../../components/brand';
+import { PolicyConsent } from '../../components/PolicyConsent';
 
 interface RegisterFormProps {
   userPhone: string;
@@ -49,6 +50,9 @@ export function RegisterForm({ userPhone, lang, onAgeStop }: RegisterFormProps) 
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
   const [email, setEmail] = useState('');
+  /** The required tick box (Terms, Privacy Policy). The server refuses a registration without it. */
+  const [agreed, setAgreed] = useState(false);
+  const [consentMissing, setConsentMissing] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -89,7 +93,8 @@ export function RegisterForm({ userPhone, lang, onAgeStop }: RegisterFormProps) 
     if (email.trim() && !EMAIL_PATTERN.test(email.trim())) errors.email = true;
 
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    setConsentMissing(!agreed);
+    if (Object.keys(errors).length > 0 || !agreed) return;
 
     try {
       setLoading(true);
@@ -101,6 +106,7 @@ export function RegisterForm({ userPhone, lang, onAgeStop }: RegisterFormProps) 
         city: city.trim() || undefined,
         state: state.trim() || undefined,
         email: email.trim() || undefined,
+        agreed,
       });
 
       if (res.ageStop) {
@@ -110,7 +116,10 @@ export function RegisterForm({ userPhone, lang, onAgeStop }: RegisterFormProps) 
 
       if (!res.success) {
         const code = res.error ?? 'generic';
-        if (isFieldName(code)) {
+        if (code === 'terms') {
+          setAgreed(false);
+          setConsentMissing(true);
+        } else if (isFieldName(code)) {
           setFieldErrors({ [code]: true });
         } else {
           setFormError(code === 'phoneTaken' ? 'phoneTaken' : 'generic');
@@ -323,6 +332,19 @@ export function RegisterForm({ userPhone, lang, onAgeStop }: RegisterFormProps) 
           />
           {fieldError('email')}
         </div>
+
+        <PolicyConsent
+          id="register-consent"
+          lang={lang}
+          kind="register"
+          className="pt-1"
+          checked={agreed}
+          onChange={(on) => {
+            setAgreed(on);
+            if (on) setConsentMissing(false);
+          }}
+          showError={consentMissing}
+        />
 
         {/* On phones the action stays in reach at the bottom of the screen */}
         <div className="sticky bottom-0 z-10 -mx-5 mt-6 border-t border-sand bg-cream/95 px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
