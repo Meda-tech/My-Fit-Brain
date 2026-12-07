@@ -232,8 +232,16 @@ results with you"). The client never sees a report in the app.
   details (thank-you + receipt).
 - Public pages (no sign-in; skipped by `proxy.ts`): the pay links `/pay/*`, and the policy pages (required by
   Razorpay; English only; listed in `lib/legal.ts`): /pricing, /terms, /privacy, /refund-policy (no refunds, no cancellations), /contact. Business
-  address, email and phone live in `lib/legal.ts`. The brand `Footer` links to all five; the payment screen
-  links Terms and Refund policy. Update the pages when what we collect or who sees it changes.
+  address, email and phone live in `lib/legal.ts`. The brand `Footer` links to all five. Update the pages when what
+  we collect or who sees it changes.
+- **Policy tick box** (owner, 2026-12-07; `components/PolicyConsent.tsx`, `consent` in `lib/i18n.ts`, EN + HI): one
+  required box, links open in a new tab. Registration: "I have read and agree to the Terms & Conditions and Privacy
+  Policy." Both payment screens (pay page, package offer card): "… Terms & Conditions, Privacy Policy and Refund
+  Policy." The payment screens do NOT mention refunds; the Refund Policy page states it (assessment, package, part
+  payments, UPI / bank transfer). The server refuses without it: `/api/payments/order` and `/api/package/order`
+  answer `CONSENT_REQUIRED` unless `agreed: true`; `completeRegistration()` returns `terms` (after the under-18 stop,
+  which needs no tick). **Nothing about the tick is stored** (owner: the box is the gate). Manual payments by staff
+  have no tick.
 - Prefer canonical Tailwind classes (`min-h-11`, not `min-h-[44px]`); keep arbitrary values only for sizes
   off the 4px scale (font sizes, `calc()`, safe-area).
 
