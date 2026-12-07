@@ -43,8 +43,8 @@ export default function PrivacyPage() {
         </ul>
         <p>
           My Fit Brain is for adults. If you enter an age under 18, we stop and do not create an account. We keep
-          only your mobile number, the name you typed, the age you entered and the time, so we can refund any
-          payment made with that number. Nothing else from the form is saved.
+          only your mobile number, the name you typed, the age you entered and the time, for our records. Nothing
+          else from the form is saved.
         </p>
       </LegalSection>
 

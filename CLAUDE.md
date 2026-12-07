@@ -242,6 +242,9 @@ results with you"). The client never sees a report in the app.
   answer `CONSENT_REQUIRED` unless `agreed: true`; `completeRegistration()` returns `terms` (after the under-18 stop,
   which needs no tick). **Nothing about the tick is stored** (owner: the box is the gate). Manual payments by staff
   have no tick.
+- **Policy pages never mention a refund for under-18 clients** (owner, 2026-12-07; the team handles it inside the
+  system). Privacy says the minimal under-18 record is kept "for our records". The under-18 rules are to be decided
+  later.
 - Prefer canonical Tailwind classes (`min-h-11`, not `min-h-[44px]`); keep arbitrary values only for sizes
   off the 4px scale (font sizes, `calc()`, safe-area).
 
