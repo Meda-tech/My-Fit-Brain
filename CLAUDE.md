@@ -1318,4 +1318,7 @@ existing migrations, `.env*` files.
   42, 47 too); run by Claude with the owner's permission for that go-live only, after a backup
   (`D:\Tech\Meda\backups\prod-2026-12-05-1431`). No custom plan exists on production yet. From then on the owner runs
   production SQL again. After it: the data update from the team's sheet (see `data-update/`, local only).
+- **Done: policy tick box, 2026-12-07** (branch `step-policy-consent`, fast-forwarded into `main` and pushed): the
+  required Terms / Privacy (/ Refund) tick box at registration and on both payment screens, refund policy covering the
+  package, privacy page without an under-18 refund line. Client app only; no SQL.
 - Next: Task 07 — polish.
