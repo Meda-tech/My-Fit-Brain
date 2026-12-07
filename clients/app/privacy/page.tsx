@@ -63,7 +63,8 @@ export default function PrivacyPage() {
 
       <LegalSection title="Your consent">
         <p>
-          We ask for your consent before the assessment starts. You can withdraw it at any time by writing to us;
+          You agree to this policy when you register and each time you pay in the app, by ticking a box. We also ask
+          for your consent before the assessment starts. You can withdraw it at any time by writing to us;
           we will then stop using your information for the assessment, except where the law requires us to keep it.
         </p>
       </LegalSection>
