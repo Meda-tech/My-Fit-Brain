@@ -2,8 +2,25 @@ import { createClient } from '../supabase/server';
 import { createAdminClient } from '../supabase/admin';
 import { requireStaff } from '../auth';
 import { normalizePhoneNumber } from '../phone';
-import { OFFLINE_METHODS, OFFLINE_METHOD_LABELS, parseCancelReason, type OfflineMethod } from '../offline-payments';
+import { parseCancelReason } from '../offline-payments';
 import type { Try } from '../integrations/sheets-rows';
+import { PAGE_SIZE, PAYMENT_STAGES, dateBounds, periodStart, type PaymentFilters, type PaymentStage } from '../payment-filters';
+
+// The lists, filters and labels of the Payments page live in ../payment-filters (pure, also used in the browser).
+export {
+  PAGE_SIZE,
+  PAYMENT_LISTS,
+  PAYMENT_METHOD_FILTERS,
+  PAYMENT_PERIODS,
+  PAYMENT_STAGES,
+  STAGE_LABELS,
+  cleanDate,
+  type PaymentFilters,
+  type PaymentList,
+  type PaymentMethodFilter,
+  type PaymentPeriod,
+  type PaymentStage,
+} from '../payment-filters';
 
 // Payments for the admin Payments page: Razorpay and offline (recorded by staff with a proof) in one
 // list. Super admins and coordinators only: the page checks the role and RLS (can_view_payments())
@@ -23,41 +40,6 @@ export function canViewPayments(role: string): boolean {
 export type PaymentStatus = 'created' | 'paid' | 'failed' | 'cancelled';
 export type PaymentProvider = 'razorpay' | 'offline';
 export type RefundStatus = 'needed' | 'refunded';
-
-/**
- * Where a purchase stands, in the words the calling team uses. One stage per row:
- * paid but nobody logged in with the number yet → logged in but not started → in progress → completed;
- * or the payment was never made; or the purchase is (to be) refunded; or an offline payment was cancelled.
- */
-export type PaymentStage = 'not_logged_in' | 'not_started' | 'in_progress' | 'completed' | 'not_paid' | 'refund_needed' | 'refunded' | 'cancelled';
-export const PAYMENT_STAGES: PaymentStage[] = ['not_logged_in', 'not_started', 'in_progress', 'completed', 'not_paid', 'refund_needed', 'refunded', 'cancelled'];
-
-/** The filters: every stage, plus "Paid" (all money received: paid and not refunded, any stage). */
-export type PaymentList = 'paid' | PaymentStage;
-export const PAYMENT_LISTS: PaymentList[] = ['paid', ...PAYMENT_STAGES];
-
-export const STAGE_LABELS: Record<PaymentList | 'all', string> = {
-  all: 'All',
-  paid: 'Paid',
-  not_logged_in: 'Paid, not logged in',
-  not_started: 'Logged in, not started',
-  in_progress: 'In progress',
-  completed: 'Completed',
-  not_paid: 'Payment not made',
-  refund_needed: 'Refund needed',
-  refunded: 'Refunded',
-  cancelled: 'Cancelled',
-};
-
-/** Method filter: Razorpay (any method inside the checkout), or one of the offline methods. */
-// 'manual' = every payment recorded by staff (provider 'offline'), whatever its method.
-export type PaymentMethodFilter = 'razorpay' | 'manual' | OfflineMethod;
-export const PAYMENT_METHOD_FILTERS: { id: PaymentMethodFilter | 'all'; label: string }[] = [
-  { id: 'all', label: 'All methods' },
-  { id: 'razorpay', label: 'Razorpay' },
-  { id: 'manual', label: 'Manual' },
-  ...OFFLINE_METHODS.map((m) => ({ id: m, label: OFFLINE_METHOD_LABELS[m] })),
-];
 
 export function paymentStage(p: {
   status: PaymentStatus;
@@ -145,28 +127,6 @@ export interface AgeStop {
   last_at: string;
 }
 
-export type PaymentPeriod = 'all' | 'today' | '7d' | '30d' | 'month';
-export const PAYMENT_PERIODS: { id: PaymentPeriod; label: string }[] = [
-  { id: 'all', label: 'All time' },
-  { id: 'today', label: 'Today' },
-  { id: '7d', label: 'Last 7 days' },
-  { id: '30d', label: 'Last 30 days' },
-  { id: 'month', label: 'This month' },
-];
-
-export interface PaymentFilters {
-  status: PaymentList | 'all';
-  period: PaymentPeriod;
-  method: PaymentMethodFilter | 'all';
-  /** Date range in India time, YYYY-MM-DD, both inclusive ('' = open). On the date paid, else the date created. */
-  from: string;
-  to: string;
-  q: string;
-  page: number;
-}
-
-export const PAGE_SIZE = 50;
-
 const COLUMNS = `
   id, provider, status, refund_status, phone, claimed_at, amount_paise, currency, method, provider_order_id, provider_payment_id, failure_code,
   failure_reason, paid_at, created_at, updated_at, test_code,
@@ -218,50 +178,54 @@ function toRow(
   };
 }
 
-/** Start of the period in India time, as an ISO timestamp (null = all time). */
-function periodStart(period: PaymentPeriod, now = new Date()): string | null {
-  if (period === 'all') return null;
-  const ist = new Date(now.getTime() + 330 * 60_000); // UTC+5:30, read with getUTC*
-  const midnight = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 330 * 60_000;
-  if (period === 'today') return new Date(midnight(ist)).toISOString();
-  if (period === 'month') return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1) - 330 * 60_000).toISOString();
-  const days = period === '7d' ? 7 : 30;
-  return new Date(midnight(ist) - (days - 1) * 86_400_000).toISOString();
-}
-
-/** A YYYY-MM-DD that exists, or ''. */
-export function cleanDate(text: string | null | undefined): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text ?? '');
-  if (!m) return '';
-  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? text! : '';
-}
-
 /**
- * PostgREST filter for a date range in India time (both days inclusive): on the date paid, or on the
- * date created when there is no payment date (not paid). Null when the range is open on both ends.
+ * PostgREST filter for the dates a list is cut to (start inclusive, end exclusive): on the date paid, or on the date
+ * created when there is no payment date (not paid). Null when open on both ends. Shared with the package payments.
  */
-function dateRange(from: string, to: string): string | null {
-  const start = from ? new Date(`${from}T00:00:00+05:30`).toISOString() : null;
-  const end = to ? new Date(new Date(`${to}T00:00:00+05:30`).getTime() + 86_400_000).toISOString() : null;
+export function dateRangeFilter({ start, end }: { start: string | null; end: string | null }): string | null {
   if (!start && !end) return null;
   const within = (column: string) => [start && `${column}.gte."${start}"`, end && `${column}.lt."${end}"`].filter(Boolean).join(',');
   return `and(${within('paid_at')}),and(paid_at.is.null,${within('created_at')})`;
 }
 
 // Characters that would change a PostgREST filter expression are removed from search text.
-function clean(q: string): string {
+export function cleanSearch(q: string): string {
   return q.replace(/[^\p{L}\p{N}@+._\- ]/gu, '').trim().slice(0, 80);
 }
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
-/** The payments query for a stage, period and search, newest first (no paging). */
-async function filteredQuery(supabase: Supabase, filters: Omit<PaymentFilters, 'page'>, count: boolean) {
+/**
+ * What a search matches, as one PostgREST "or" (null = no search): the client (name, phone, email), the report ID,
+ * the Razorpay order / payment ID or the reference. Read once, then used by every query of the list.
+ */
+async function searchClause(supabase: Supabase, text: string): Promise<string | null> {
+  const q = cleanSearch(text);
+  if (!q) return null;
+  const digits = q.replace(/\D/g, '');
+  const [clientsRes, attemptsRes] = await Promise.all([
+    supabase
+      .from('clients')
+      .select('id')
+      .or([`full_name.ilike.%${q}%`, `email.ilike.%${q}%`, ...(digits.length >= 4 ? [`phone.ilike.%${digits}%`] : [])].join(','))
+      .limit(200),
+    supabase.from('attempts').select('id').ilike('report_id', `%${q}%`).limit(200),
+  ]);
+  const clientIds = (clientsRes.data ?? []).map((c: { id: string }) => c.id);
+  const attemptIds = (attemptsRes.data ?? []).map((a: { id: string }) => a.id);
+  const parts = [`provider_order_id.ilike.%${q}%`, `provider_payment_id.ilike.%${q}%`, `reference.ilike.%${q}%`];
+  if (digits.length >= 4) parts.push(`phone.ilike.%${digits}%`);
+  if (clientIds.length) parts.push(`client_id.in.(${clientIds.join(',')})`);
+  if (attemptIds.length) parts.push(`attempt_id.in.(${attemptIds.join(',')})`);
+  return parts.join(',');
+}
+
+/** The payments query for a status, method, dates and search (from searchClause), newest first (no paging). */
+function filteredQuery(supabase: Supabase, filters: Omit<PaymentFilters, 'page'>, search: string | null, columns: string, count = false) {
   // In progress / completed filter on the linked assessment, so that join must be an inner one.
   const byAttempt = filters.status === 'in_progress' || filters.status === 'completed';
-  const columns = byAttempt ? COLUMNS.replace('attempts(', 'attempts!inner(') : COLUMNS;
-  let query = supabase.from('payments').select(columns, count ? { count: 'exact' } : undefined);
+  const select = !byAttempt ? columns : columns.includes('attempts(') ? columns.replace('attempts(', 'attempts!inner(') : `${columns}, attempts!inner(status)`;
+  let query = supabase.from('payments').select(select, count ? { count: 'exact' } : undefined);
 
   switch (filters.status) {
     case 'paid':
@@ -296,33 +260,23 @@ async function filteredQuery(supabase: Supabase, filters: Omit<PaymentFilters, '
   else if (filters.method === 'manual') query = query.eq('provider', 'offline');
   else if (filters.method !== 'all') query = query.eq('provider', 'offline').eq('method', filters.method);
 
-  const since = periodStart(filters.period);
-  if (since) query = query.gte('created_at', since);
-  const range = dateRange(filters.from, filters.to);
+  // A ready period and own dates are read on the same date: paid, else created.
+  const range = dateRangeFilter(dateBounds(filters));
   if (range) query = query.or(range);
+  if (search) query = query.or(search);
+  return query.order('created_at', { ascending: false }).order('id');
+}
 
-  const q = clean(filters.q);
-  if (q) {
-    // Match the client (name, phone, email), the report ID, or the Razorpay order / payment ID.
-    const digits = q.replace(/\D/g, '');
-    const [clientsRes, attemptsRes] = await Promise.all([
-      supabase
-        .from('clients')
-        .select('id')
-        .or([`full_name.ilike.%${q}%`, `email.ilike.%${q}%`, ...(digits.length >= 4 ? [`phone.ilike.%${digits}%`] : [])].join(','))
-        .limit(200),
-      supabase.from('attempts').select('id').ilike('report_id', `%${q}%`).limit(200),
-    ]);
-    const clientIds = (clientsRes.data ?? []).map((c: { id: string }) => c.id);
-    const attemptIds = (attemptsRes.data ?? []).map((a: { id: string }) => a.id);
-    const parts = [`provider_order_id.ilike.%${q}%`, `provider_payment_id.ilike.%${q}%`, `reference.ilike.%${q}%`];
-    if (digits.length >= 4) parts.push(`phone.ilike.%${digits}%`);
-    if (clientIds.length) parts.push(`client_id.in.(${clientIds.join(',')})`);
-    if (attemptIds.length) parts.push(`attempt_id.in.(${attemptIds.join(',')})`);
-    query = query.or(parts.join(','));
-  }
-  // Wrapped: a query builder is thenable, so returning it bare from an async function would run it.
-  return { query: query.order('created_at', { ascending: false }) };
+/** Money received: the payments that are paid and not refunded, and their total. */
+export interface ReceivedTotal {
+  paise: number;
+  count: number;
+}
+
+/** Adds up what was received in a set of payments (paid and not refunded, as the Received card counts it). */
+export function receivedOf(rows: { status: string; refund_status: string | null; amount_paise: number }[]): ReceivedTotal {
+  const paid = rows.filter((r) => r.status === 'paid' && r.refund_status !== 'refunded');
+  return { paise: paid.reduce((sum, r) => sum + r.amount_paise, 0), count: paid.length };
 }
 
 /**
@@ -362,18 +316,39 @@ async function enrich(supabase: Supabase, raw: RawRow[], strict = false): Promis
   return raw.map((r) => toRow(r, ageStops, paidLater, registered, staffNames));
 }
 
-export async function listPayments(filters: PaymentFilters): Promise<{ rows: PaymentListRow[]; total: number }> {
-  const { profile } = await requireStaff();
-  if (!canViewPayments(profile.role)) return { rows: [], total: 0 };
-  const supabase = await createClient();
+export interface ListOptions {
+  /**
+   * Read from the first row up to the end of the page. The All list joins two tables in the app, so it needs the
+   * rows before the page too, to put both in one order.
+   */
+  fromStart?: boolean;
+  /** Also add up the money received in the whole filtered list (every page). */
+  received?: boolean;
+}
 
-  const from = (filters.page - 1) * PAGE_SIZE;
-  const { data, error, count } = await (await filteredQuery(supabase, filters, true)).query.range(from, from + PAGE_SIZE - 1);
+export async function listPayments(
+  filters: PaymentFilters,
+  options: ListOptions = {}
+): Promise<{ rows: PaymentListRow[]; total: number; received: ReceivedTotal | null }> {
+  const { profile } = await requireStaff();
+  if (!canViewPayments(profile.role)) return { rows: [], total: 0, received: null };
+  const supabase = await createClient();
+  const search = await searchClause(supabase, filters.q);
+
+  const from = options.fromStart ? 0 : (filters.page - 1) * PAGE_SIZE;
+  const [{ data, error, count }, money] = await Promise.all([
+    filteredQuery(supabase, filters, search, COLUMNS, true).range(from, filters.page * PAGE_SIZE - 1),
+    options.received
+      ? readAll<{ status: string; refund_status: string | null; amount_paise: number }>((a, b) =>
+          filteredQuery(supabase, filters, search, 'status, refund_status, amount_paise').range(a, b)
+        )
+      : null,
+  ]);
   if (error) {
-    if (error.code === '42P01') return { rows: [], total: 0 }; // migration not applied yet
+    if (error.code === '42P01') return { rows: [], total: 0, received: null }; // migration not applied yet
     throw new Error(`Could not read payments: ${error.message}`);
   }
-  return { rows: await enrich(supabase, (data ?? []) as unknown as RawRow[]), total: count ?? 0 };
+  return { rows: await enrich(supabase, (data ?? []) as unknown as RawRow[]), total: count ?? 0, received: money && receivedOf(money) };
 }
 
 export const EXPORT_LIMIT = 10_000;
@@ -383,10 +358,11 @@ export async function exportPayments(filters: Omit<PaymentFilters, 'page'>): Pro
   const { profile } = await requireStaff();
   if (!canViewPayments(profile.role)) return [];
   const supabase = await createClient();
+  const search = await searchClause(supabase, filters.q);
 
   const raw: RawRow[] = [];
   for (let from = 0; from < EXPORT_LIMIT; from += 1000) {
-    const { data, error } = await (await filteredQuery(supabase, filters, false)).query.range(from, from + 999);
+    const { data, error } = await filteredQuery(supabase, filters, search, COLUMNS).range(from, from + 999);
     if (error) throw new Error(`Could not read payments: ${error.message}`);
     raw.push(...((data ?? []) as unknown as RawRow[]));
     if (!data || data.length < 1000) break;
@@ -536,6 +512,9 @@ export interface PaymentSummary {
   receivedPaise: number;
   receivedThisMonthPaise: number;
   paidCount: number;
+  /** The same money by how it came in: through Razorpay, or recorded by the team (manual). */
+  razorpay: ReceivedTotal;
+  manual: ReceivedTotal;
   /** Payments per stage (all time). */
   stages: Record<PaymentStage, number>;
 }
@@ -543,14 +522,19 @@ export interface PaymentSummary {
 /** Totals for the summary cards and the stage counts (all payments, independent of the table filters). */
 export async function paymentSummary(): Promise<PaymentSummary> {
   const stages = Object.fromEntries(PAYMENT_STAGES.map((s) => [s, 0])) as Record<PaymentStage, number>;
-  const empty: PaymentSummary = { receivedPaise: 0, receivedThisMonthPaise: 0, paidCount: 0, stages };
+  const empty: PaymentSummary = {
+    receivedPaise: 0,
+    receivedThisMonthPaise: 0,
+    paidCount: 0,
+    razorpay: { paise: 0, count: 0 },
+    manual: { paise: 0, count: 0 },
+    stages,
+  };
   const { profile } = await requireStaff();
   if (!canViewPayments(profile.role)) return empty;
   const supabase = await createClient();
-  const { data, error } = await supabase.from('payments').select('status, refund_status, claimed_at, amount_paise, paid_at, attempts(status)');
-  if (error) return empty;
-  const monthStart = periodStart('month')!;
   type Row = {
+    provider: PaymentProvider;
     status: PaymentStatus;
     refund_status: RefundStatus | null;
     claimed_at: string | null;
@@ -558,13 +542,25 @@ export async function paymentSummary(): Promise<PaymentSummary> {
     paid_at: string | null;
     attempts: { status: string } | null;
   };
-  return (data as unknown as Row[]).reduce((s, p) => {
+  let data: Row[];
+  try {
+    data = await readAll<Row>((a, b) =>
+      supabase.from('payments').select('provider, status, refund_status, claimed_at, amount_paise, paid_at, attempts(status)').order('id').range(a, b)
+    );
+  } catch {
+    return empty;
+  }
+  const monthStart = periodStart('month')!;
+  return data.reduce((s, p) => {
     s.stages[paymentStage({ ...p, attempt: p.attempts })] += 1;
     // Refunded money is not counted as received.
     if (p.status !== 'paid' || p.refund_status === 'refunded') return s;
     s.paidCount += 1;
     s.receivedPaise += p.amount_paise;
     if (p.paid_at && p.paid_at >= monthStart) s.receivedThisMonthPaise += p.amount_paise;
+    const by = p.provider === 'offline' ? s.manual : s.razorpay;
+    by.paise += p.amount_paise;
+    by.count += 1;
     return s;
   }, empty);
 }

@@ -14,14 +14,14 @@ function RefundState({ row }: { row: AgeStopRow }) {
   if (row.paidCount === 0) return <span className="text-ink-muted">No payment</span>;
   if (row.refundNeededCount > 0) {
     return (
-      <Link href={`/payments?status=refund_needed&q=${encodeURIComponent(row.phone)}`} className="font-semibold text-coral-deep hover:underline">
+      <Link href={`/payments?type=assessment&status=refund_needed&q=${encodeURIComponent(row.phone)}`} className="font-semibold text-coral-deep hover:underline">
         Refund needed ({row.refundNeededCount})
       </Link>
     );
   }
   if (row.refundedCount === row.paidCount) return <Pill>Refunded</Pill>;
   return (
-    <Link href={`/payments?q=${encodeURIComponent(row.phone)}`} className="text-teal hover:underline">
+    <Link href={`/payments?type=assessment&q=${encodeURIComponent(row.phone)}`} className="text-teal hover:underline">
       {row.paidCount} paid
     </Link>
   );

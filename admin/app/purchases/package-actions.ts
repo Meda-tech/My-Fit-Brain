@@ -29,7 +29,7 @@ export async function recordPackagePaymentAction(purchaseId: string, form: FormD
   if (result.ok) {
     revalidatePath('/purchases');
     revalidatePath('/tasks');
-    revalidatePath('/payments/packages');
+    revalidatePath('/payments');
     revalidatePath('/crm');
   }
   return result;

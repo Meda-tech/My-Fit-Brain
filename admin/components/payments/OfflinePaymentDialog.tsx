@@ -141,7 +141,7 @@ export function OfflinePaymentDialog({ clientId, questionnaires = [], purchase, 
             ? 'The purchase is Paid now. The client starts the assessment from Home (after logging in with this number).'
             : 'The client can start the assessment from Home now.'}{' '}
           {saved.duplicate && <span className="font-semibold text-coral-deep">The same reference ID is on another payment; please check. </span>}
-          <Link href={`/payments?payment=${saved.paymentId}`} className="font-semibold text-teal hover:underline">
+          <Link href={`/payments?type=assessment&payment=${saved.paymentId}`} className="font-semibold text-teal hover:underline">
             View in Payments
           </Link>
         </Notice>

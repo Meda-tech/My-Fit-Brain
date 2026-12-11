@@ -17,6 +17,8 @@ import {
 } from '../package';
 import { PROOF_UPLOAD_FAILED, STORAGE_NOT_SET_UP } from './offline-payments';
 import { canViewPurchases, clientRowsFilter, nameLookup } from './purchases';
+import { EXPORT_LIMIT, cleanSearch, dateRangeFilter, receivedOf, type ListOptions, type ReceivedTotal } from './payments';
+import { PAGE_SIZE, dateBounds, periodStart, type PaymentFilters } from '../payment-filters';
 import { PENDING_FOLLOW_UP_WORKING_HOURS, addWorkingHours, fromIstInput } from '../calls';
 
 // Package (step 6; part payments and CRM since 2026-11-24): settings (super admins), the manual package payment and
@@ -270,6 +272,7 @@ export async function recordPackagePayment(purchaseId: string, form: FormData): 
 export interface PackagePaymentRow {
   id: string;
   purchase_id: string;
+  client_id: string | null;
   client_name: string | null;
   phone: string;
   coordinator_name: string | null;
@@ -281,7 +284,10 @@ export interface PackagePaymentRow {
   refund_status: 'needed' | 'refunded' | null;
   method: string | null;
   reference: string | null;
+  note: string | null;
+  provider_order_id: string;
   provider_payment_id: string | null;
+  failure_reason: string | null;
   proof_url: string | null;
   recorded_by_name: string | null;
   accounts_check: 'pending' | 'checked' | null;
@@ -289,43 +295,173 @@ export interface PackagePaymentRow {
   created_at: string;
 }
 
-export const PACKAGE_PAYMENTS_PAGE_SIZE = 50;
-
 type One<T> = T | T[] | null;
 const one = <T>(v: One<T>): T | null => (Array.isArray(v) ? v[0] ?? null : v);
+
+type Db = Awaited<ReturnType<typeof createClient>>;
+
+const PACKAGE_PAYMENT_COLUMNS =
+  'id, purchase_id, phone, client_id, package_name, sessions, amount_paise, provider, status, refund_status, method, reference, note, provider_order_id, provider_payment_id, failure_reason, proof_url, recorded_by_name, accounts_check, paid_at, created_at, purchases!package_payments_purchase_id_fkey(coordinator_id)';
+
+type RawPackagePayment = Omit<PackagePaymentRow, 'client_name' | 'coordinator_name'> & { purchases: One<{ coordinator_id: string | null }> };
+
+/** What a search matches in the package payments, as one PostgREST "or" (null = no search). */
+async function packageSearchClause(db: Db, text: string): Promise<string | null> {
+  const q = cleanSearch(text);
+  if (!q) return null;
+  const digits = q.replace(/\D/g, '');
+  const { data } = await db
+    .from('clients')
+    .select('id')
+    .or([`full_name.ilike.%${q}%`, `email.ilike.%${q}%`, ...(digits.length >= 4 ? [`phone.ilike.%${digits}%`] : [])].join(','))
+    .limit(200);
+  const clientIds = ((data ?? []) as { id: string }[]).map((c) => c.id);
+  const parts = [`provider_order_id.ilike.%${q}%`, `provider_payment_id.ilike.%${q}%`, `reference.ilike.%${q}%`, `package_name.ilike.%${q}%`];
+  if (digits.length >= 4) parts.push(`phone.ilike.%${digits}%`);
+  if (clientIds.length) parts.push(`client_id.in.(${clientIds.join(',')})`);
+  return parts.join(',');
+}
+
+/**
+ * The package payments query for a status, method, dates and search, newest first (no paging). The same filters as
+ * the assessment payments, without the assessment stages: a package payment is paid, not made, or (to be) refunded.
+ */
+function packagePaymentsQuery(db: Db, filters: Omit<PaymentFilters, 'page'>, search: string | null, columns: string, count = false) {
+  let query = db.from('package_payments').select(columns, count ? { count: 'exact' } : undefined);
+  switch (filters.status) {
+    case 'paid':
+      // Money received and not refunded, as in the assessment payments.
+      query = query.eq('status', 'paid').or('refund_status.is.null,refund_status.eq.needed');
+      break;
+    case 'not_paid':
+      query = query.in('status', ['created', 'failed']);
+      break;
+    case 'refund_needed':
+    case 'refunded':
+      query = query.eq('status', 'paid').eq('refund_status', filters.status === 'refund_needed' ? 'needed' : 'refunded');
+      break;
+    case 'all':
+      break;
+    default:
+      // A status only an assessment payment has (cancelled, the assessment stages): no package payment matches.
+      query = query.eq('status', 'none');
+  }
+  if (filters.method === 'razorpay') query = query.eq('provider', 'razorpay');
+  else if (filters.method === 'manual') query = query.eq('provider', 'offline');
+  else if (filters.method !== 'all') query = query.eq('provider', 'offline').eq('method', filters.method);
+  const range = dateRangeFilter(dateBounds(filters));
+  if (range) query = query.or(range);
+  if (search) query = query.or(search);
+  return query.order('created_at', { ascending: false }).order('id');
+}
+
+async function packageRows(db: Db, raw: RawPackagePayment[]): Promise<PackagePaymentRow[]> {
+  const names = await nameLookup(db, raw.map((r) => ({ client_id: r.client_id, phone: r.phone })));
+  return raw.map(({ purchases, ...r }) => ({
+    ...r,
+    client_name: names.client({ client_id: r.client_id, phone: r.phone }),
+    coordinator_name: names.coordinator(one(purchases)?.coordinator_id ?? null),
+  }));
+}
 
 /**
  * Package payments, newest first. RLS decides: super admins see all; a coordinator only those of their own clients
  * made up to the handover to CRM; counsellors none.
  */
-export async function listPackagePayments(page: number): Promise<{ rows: PackagePaymentRow[]; total: number }> {
+export async function listPackagePayments(
+  filters: PaymentFilters,
+  options: ListOptions = {}
+): Promise<{ rows: PackagePaymentRow[]; total: number; received: ReceivedTotal | null }> {
   const { profile } = await requireStaff();
-  if (!canViewPurchases(profile.role)) return { rows: [], total: 0 };
+  if (!canViewPurchases(profile.role)) return { rows: [], total: 0, received: null };
   const db = await createClient();
-  const from = (page - 1) * PACKAGE_PAYMENTS_PAGE_SIZE;
-  const { data, error, count } = await db
-    .from('package_payments')
-    .select(
-      'id, purchase_id, phone, client_id, package_name, sessions, amount_paise, provider, status, refund_status, method, reference, provider_payment_id, proof_url, recorded_by_name, accounts_check, paid_at, created_at, purchases!package_payments_purchase_id_fkey(coordinator_id)',
-      { count: 'exact' }
-    )
-    .order('created_at', { ascending: false })
-    .range(from, from + PACKAGE_PAYMENTS_PAGE_SIZE - 1);
+  const search = await packageSearchClause(db, filters.q);
+  const from = options.fromStart ? 0 : (filters.page - 1) * PAGE_SIZE;
+  const [{ data, error, count }, money] = await Promise.all([
+    packagePaymentsQuery(db, filters, search, PACKAGE_PAYMENT_COLUMNS, true).range(from, filters.page * PAGE_SIZE - 1),
+    options.received ? packagePaymentsQuery(db, filters, search, 'status, refund_status, amount_paise').limit(EXPORT_LIMIT) : null,
+  ]);
   if (error) {
-    if (error.code === '42P01') return { rows: [], total: 0 };
+    if (error.code === '42P01') return { rows: [], total: 0, received: null };
     throw new Error(`Could not read package payments: ${error.message}`);
   }
-  type Raw = Omit<PackagePaymentRow, 'client_name' | 'coordinator_name'> & { client_id: string | null; purchases: One<{ coordinator_id: string | null }> };
-  const raw = (data ?? []) as unknown as Raw[];
-  const names = await nameLookup(db, raw.map((r) => ({ client_id: r.client_id, phone: r.phone, coordinator_id: one(r.purchases)?.coordinator_id ?? null })));
   return {
     total: count ?? 0,
-    rows: raw.map(({ client_id, purchases, ...r }) => ({
-      ...r,
-      client_name: names.client({ client_id, phone: r.phone }),
-      coordinator_name: names.coordinator(one(purchases)?.coordinator_id ?? null),
-    })),
+    rows: await packageRows(db, (data ?? []) as unknown as RawPackagePayment[]),
+    received: money && receivedOf((money.data ?? []) as unknown as { status: string; refund_status: string | null; amount_paise: number }[]),
   };
+}
+
+/** Every package payment matching the filters, for the Excel export: newest first, read 1,000 at a time. */
+export async function exportPackagePayments(filters: Omit<PaymentFilters, 'page'>): Promise<PackagePaymentRow[]> {
+  const { profile } = await requireStaff();
+  if (!canViewPurchases(profile.role)) return [];
+  const db = await createClient();
+  const search = await packageSearchClause(db, filters.q);
+  const raw: RawPackagePayment[] = [];
+  for (let from = 0; from < EXPORT_LIMIT; from += 1000) {
+    const { data, error } = await packagePaymentsQuery(db, filters, search, PACKAGE_PAYMENT_COLUMNS).range(from, from + 999);
+    if (error) throw new Error(`Could not read package payments: ${error.message}`);
+    raw.push(...((data ?? []) as unknown as RawPackagePayment[]));
+    if (!data || data.length < 1000) break;
+  }
+  return packageRows(db, raw);
+}
+
+export interface PackagePaymentSummary {
+  receivedPaise: number;
+  receivedThisMonthPaise: number;
+  paidCount: number;
+  /** The same money by how it came in: through Razorpay, or recorded by the team (manual). */
+  razorpay: ReceivedTotal;
+  manual: ReceivedTotal;
+  /** Tries that were not paid (failed or not completed). */
+  notPaid: number;
+  refundNeeded: number;
+  refunded: number;
+}
+
+/**
+ * Totals of the package payments for the summary cards (all time, independent of the filters). Counts what the
+ * signed-in staff member may see: a coordinator's totals are those of their own clients up to the handover (RLS).
+ */
+export async function packagePaymentSummary(): Promise<PackagePaymentSummary> {
+  const empty: PackagePaymentSummary = {
+    receivedPaise: 0,
+    receivedThisMonthPaise: 0,
+    paidCount: 0,
+    razorpay: { paise: 0, count: 0 },
+    manual: { paise: 0, count: 0 },
+    notPaid: 0,
+    refundNeeded: 0,
+    refunded: 0,
+  };
+  const { profile } = await requireStaff();
+  if (!canViewPurchases(profile.role)) return empty;
+  const db = await createClient();
+  const { data, error } = await db.from('package_payments').select('provider, status, refund_status, amount_paise, paid_at').limit(EXPORT_LIMIT);
+  if (error) return empty;
+  const monthStart = periodStart('month')!;
+  type Row = { provider: 'razorpay' | 'offline'; status: string; refund_status: string | null; amount_paise: number; paid_at: string | null };
+  return ((data ?? []) as Row[]).reduce((s, p) => {
+    if (p.status !== 'paid') {
+      s.notPaid += 1;
+      return s;
+    }
+    if (p.refund_status === 'needed') s.refundNeeded += 1;
+    if (p.refund_status === 'refunded') {
+      // Refunded money is not counted as received.
+      s.refunded += 1;
+      return s;
+    }
+    s.paidCount += 1;
+    s.receivedPaise += p.amount_paise;
+    if (p.paid_at && p.paid_at >= monthStart) s.receivedThisMonthPaise += p.amount_paise;
+    const by = p.provider === 'offline' ? s.manual : s.razorpay;
+    by.paise += p.amount_paise;
+    by.count += 1;
+    return s;
+  }, empty);
 }
 
 export interface PackagePurchaseRow {

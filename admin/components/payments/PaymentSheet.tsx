@@ -1,94 +1,39 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import Link from 'next/link';
-import { Check, Copy, ExternalLink, X } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { cancelPaymentAction, markRefundedAction, movePurchaseAction } from '../../app/payments/actions';
 import { CANCEL_REASON_MAX_LENGTH } from '../../lib/offline-payments';
-import { Button, cn, inputClasses, labelClasses } from '../brand';
+import { Button, inputClasses, labelClasses } from '../brand';
 import type { PaymentListRow } from '../../lib/services/payments';
 import { AssessmentPill, ManualPill, PaymentPill } from './PaymentStatusPill';
 import { ATTEMPT_STATUS_LABELS, formatAmount, formatDateTime, paymentMethodLabel } from './format';
+import { CopyText, Row, Section, SheetHeader, SideSheet } from './sheet-parts';
 
-// Side sheet with everything about one payment. Slides in from the right; Esc, the close button or
-// the backdrop closes it. Focus moves into the sheet and back to the row on close.
+// Side sheet with everything about one assessment payment (the frame is shared: ./sheet-parts).
 
 export function PaymentSheet({ payment, onClose }: { payment: PaymentListRow | null; onClose: () => void }) {
-  const open = !!payment;
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    closeRef.current?.focus();
-    return () => {
-      document.body.style.overflow = previous;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open, onClose]);
-
   return (
-    <div className={cn('fixed inset-0 z-50', open ? '' : 'pointer-events-none')} aria-hidden={!open}>
-      <div
-        onClick={onClose}
-        className={cn('absolute inset-0 bg-night/40 transition-opacity duration-200', open ? 'opacity-100' : 'opacity-0')}
-      />
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="payment-sheet-title"
-        className={cn(
-          'absolute inset-y-0 right-0 flex w-full max-w-120 flex-col bg-white shadow-card transition-transform duration-200 ease-out',
-          open ? 'translate-x-0' : 'translate-x-full'
-        )}
-      >
-        {payment && <SheetBody payment={payment} onClose={onClose} closeRef={closeRef} />}
-      </aside>
-    </div>
+    <SideSheet open={!!payment} onClose={onClose} labelledBy="payment-sheet-title">
+      {payment && <SheetBody payment={payment} onClose={onClose} />}
+    </SideSheet>
   );
 }
 
-function SheetBody({
-  payment: p,
-  onClose,
-  closeRef,
-}: {
-  payment: PaymentListRow;
-  onClose: () => void;
-  closeRef: React.RefObject<HTMLButtonElement | null>;
-}) {
+function SheetBody({ payment: p, onClose }: { payment: PaymentListRow; onClose: () => void }) {
   const client = p.client ?? p.registered;
   const location = [client?.city, client?.state].filter(Boolean).join(', ');
   return (
     <>
-      <header className="flex items-start justify-between gap-3 border-b border-sand px-5 py-4 sm:px-6">
-        <div className="min-w-0">
-          <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-muted">Payment</p>
-          <h2 id="payment-sheet-title" className="mt-1 font-heading text-[26px] font-semibold leading-tight text-ink">
-            {formatAmount(p.amount_paise, p.currency)}
-          </h2>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-ink-muted">
-            <ManualPill provider={p.provider} />
-            <PaymentPill payment={p} />
-            <AssessmentPill payment={p} />
-            <span>{p.status === 'paid' ? formatDateTime(p.paid_at) : formatDateTime(p.created_at)}</span>
-          </div>
+      <SheetHeader caption="Assessment payment" title={formatAmount(p.amount_paise, p.currency)} titleId="payment-sheet-title" onClose={onClose}>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-ink-muted">
+          <ManualPill provider={p.provider} />
+          <PaymentPill payment={p} />
+          <AssessmentPill payment={p} />
+          <span>{p.status === 'paid' ? formatDateTime(p.paid_at) : formatDateTime(p.created_at)}</span>
         </div>
-        <button
-          ref={closeRef}
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-mist hover:text-teal"
-        >
-          <X size={20} strokeWidth={2} aria-hidden />
-        </button>
-      </header>
+      </SheetHeader>
 
       <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
         {p.status === 'failed' && (p.failure_reason || p.failure_code) && (
@@ -391,46 +336,3 @@ function PurchaseActions({ payment: p }: { payment: PaymentListRow }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-muted">{title}</h3>
-      <dl className="divide-y divide-sand rounded-card border border-sand px-4">{children}</dl>
-    </section>
-  );
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-4 py-2.5">
-      <dt className="shrink-0 text-[13px] text-ink-muted">{label}</dt>
-      <dd className="min-w-0 text-right text-[14px] text-ink wrap-break-word">{children}</dd>
-    </div>
-  );
-}
-
-function CopyText({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard blocked: the value stays selectable.
-    }
-  };
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="select-all break-all font-mono text-[12px] text-ink-soft">{value}</span>
-      <button
-        type="button"
-        onClick={copy}
-        aria-label={copied ? 'Copied' : `Copy ${value}`}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-teal hover:bg-mist"
-      >
-        {copied ? <Check size={15} strokeWidth={2} aria-hidden /> : <Copy size={15} strokeWidth={2} aria-hidden />}
-      </button>
-    </span>
-  );
-}

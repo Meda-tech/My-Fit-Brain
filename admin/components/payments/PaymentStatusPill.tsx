@@ -1,6 +1,7 @@
 import { HandCoins } from 'lucide-react';
 import { cn } from '../brand';
 import type { PaymentListRow } from '../../lib/services/payments';
+import { PACKAGE_PAYMENT_STATE_LABELS, packagePaymentState, type PackagePaymentState } from '../../lib/package';
 
 // Two calm pills per purchase (no red): the payment, and where the client is with the assessment.
 // Coral-deep text marks a row the team should act on (call the client, or refund).
@@ -65,6 +66,24 @@ export function ManualPill({ provider }: { provider: PaymentListRow['provider'] 
       Manual
     </span>
   );
+}
+
+const PACKAGE_STATE_CLASSES: Record<PackagePaymentState, string> = {
+  paid: CALM,
+  refund_needed: ACT,
+  refunded: MUTED,
+  failed: MUTED,
+  not_completed: MUTED,
+};
+
+/** A package payment has one pill: the money (it has no assessment of its own). */
+export function packagePaymentLabel(p: { status: string; refund_status: string | null }): { label: string; className: string } {
+  const state = packagePaymentState(p);
+  return { label: PACKAGE_PAYMENT_STATE_LABELS[state], className: PACKAGE_STATE_CLASSES[state] };
+}
+
+export function PackagePaymentPill({ payment }: { payment: { status: string; refund_status: string | null } }) {
+  return <StatusPill {...packagePaymentLabel(payment)} />;
 }
 
 export function AssessmentPill({ payment }: { payment: Row }) {
