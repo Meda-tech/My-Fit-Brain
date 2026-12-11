@@ -1390,8 +1390,8 @@ existing migrations, `.env*` files.
 - **Done: policy tick box, 2026-12-07** (branch `step-policy-consent`, fast-forwarded into `main` and pushed): the
   required Terms / Privacy (/ Refund) tick box at registration and on both payment screens, refund policy covering the
   package, privacy page without an under-18 refund line. Client app only; no SQL.
-- **Built, not merged: Purchases on a client's page, clickable client rows, 2026-12-11** (branch
-  `step-client-purchases`, from `main`): admin app only, **no SQL**. Tested on staging with the fake logins.
+- **Done: Purchases on a client's page, clickable client rows, 2026-12-11** (branch `step-client-purchases`,
+  fast-forwarded into `main` and pushed): admin app only, **no SQL**. Tested on staging with the fake logins.
 - **Done: admin speed, steps 1 and 2, 2026-12-11, 12:10 pm IST** (branches `step-admin-speed` +
   `step-access-rules-speed`, fast-forwarded into `main` and pushed). Step 1, admin app only, no SQL: side panels open
   at once and load only their own content, every click shows a loading state, fewer database trips per page. Step 2:
