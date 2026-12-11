@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -27,7 +27,8 @@ import {
 } from 'lucide-react';
 import { StaffRole } from '../lib/types';
 import { ROLE_LABELS } from '../lib/roles';
-import { Footer, Logo, cn } from './brand';
+import { Card, Footer, Logo, cn } from './brand';
+import { NAVIGATE_EVENT } from './nav-signal';
 import { SIDEBAR_COOKIE } from './sidebar-cookie';
 import { ReadOnlyBanner } from './ReadOnlyBanner';
 
@@ -54,6 +55,50 @@ function initials(name: string): string {
 }
 
 type Tip = { label: string; top: number } | null;
+
+// Addresses that are files or the sign-in service, not pages of the app: a click on them changes no page.
+const NOT_A_PAGE = /^\/api\/|\/(pdf|export)$/;
+// A page that never arrives (the connection dropped): the loading state gives up after this long.
+const GOING_GIVE_UP_MS = 15000;
+
+type Going = { path: string; samePath: boolean; page: number };
+
+// The content area while another page of the app is on its way: its title when it is a menu item, and grey
+// placeholders in the shape of a list. Shown from the moment of the click, so a click never feels ignored.
+function PageLoading({ title }: { title: string | null }) {
+  const bar = 'rounded-full bg-sand/70';
+  return (
+    <div role="status">
+      <span className="sr-only">{title ? `Loading ${title}` : 'Loading'}</span>
+      <div aria-hidden>
+        <div className="mb-6 sm:mb-8">
+          {title ? (
+            <p className="m-0 font-heading text-[28px] font-semibold leading-[1.2] text-teal sm:text-[34px]">{title}</p>
+          ) : (
+            <div className={cn(bar, 'h-9 w-56 max-w-full motion-safe:animate-pulse')} />
+          )}
+          <div className={cn(bar, 'mt-3 h-4 w-80 max-w-full motion-safe:animate-pulse')} />
+        </div>
+        <Card className="overflow-hidden motion-safe:animate-pulse">
+          <div className="border-b border-sand p-4 sm:p-5">
+            <div className={cn(bar, 'h-5 w-40')} />
+          </div>
+          <ul className="divide-y divide-sand">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <li key={i} className="flex items-center gap-4 p-4 sm:px-5">
+                <div className="min-w-0 flex-1">
+                  <div className={cn(bar, 'h-4 w-48 max-w-full')} />
+                  <div className={cn(bar, 'mt-2.5 h-3 w-72 max-w-full')} />
+                </div>
+                <div className={cn(bar, 'hidden h-4 w-24 sm:block')} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+    </div>
+  );
+}
 
 // Shown on the clicked nav item until the next page arrives, so a click never feels ignored.
 function NavPending() {
@@ -93,6 +138,61 @@ export function AdminShellClient({
   // The drawer counts as open only on the page where it was opened, so navigating closes it.
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const mobileOpen = openedOn === pathname;
+
+  // Feedback from the moment of the click. A page takes a moment to arrive from the server; until then the old page
+  // stayed on screen and the click looked ignored. Now a click on any link to another page of the app (or a filter,
+  // through NAVIGATE_EVENT) is noted as `going`: the menu item is marked at once, a thin bar runs at the top of the
+  // content, and for another page (not just another tab or filter of this one) the content gives way to placeholders.
+  // `page` counts the pages the server has sent: `going` ends when the next one arrives, whatever its address
+  // (also a redirect back to this page).
+  const [page, setPage] = useState({ children, n: 0 });
+  if (page.children !== children) setPage({ children, n: page.n + 1 });
+  const pageRef = useRef(0);
+  useEffect(() => {
+    pageRef.current = page.n;
+  }, [page.n]);
+  const [going, setGoing] = useState<Going | null>(null);
+  const busy = going !== null && going.page === page.n ? going : null;
+
+  useEffect(() => {
+    const start = (href: string) => {
+      let to: URL;
+      try {
+        to = new URL(href, window.location.href);
+      } catch {
+        return;
+      }
+      const here = window.location;
+      if (to.origin !== here.origin || NOT_A_PAGE.test(to.pathname)) return;
+      // The same address (a refresh), or only a place on this page.
+      if (to.pathname === here.pathname && to.search === here.search) return;
+      setOpenedOn(null);
+      setGoing({ path: to.pathname, samePath: to.pathname === here.pathname, page: pageRef.current });
+    };
+    const onClick = (e: MouseEvent) => {
+      // New tab / new window clicks are the browser's; a side panel's link changes no page (PanelLink).
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[href]') : null;
+      if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download') || a.hasAttribute('data-panel-link')) return;
+      start(a.href);
+    };
+    const onGo = (e: Event) => start((e as CustomEvent<string>).detail);
+    window.addEventListener('click', onClick, true);
+    window.addEventListener(NAVIGATE_EVENT, onGo);
+    return () => {
+      window.removeEventListener('click', onClick, true);
+      window.removeEventListener(NAVIGATE_EVENT, onGo);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!busy) return;
+    const id = window.setTimeout(() => setGoing(null), GOING_GIVE_UP_MS);
+    return () => window.clearTimeout(id);
+  }, [busy]);
+
+  // The menu marks the page that is on its way, not the one being left.
+  const shownPath = busy ? busy.path : pathname;
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -219,7 +319,7 @@ export function AdminShellClient({
             {navItems.map(({ href, label, icon: Icon }) => {
               // One assessment lives at /attempts/<id>; it belongs to Assessments.
               const active =
-                pathname === href || pathname.startsWith(`${href}/`) || (href === '/assessments' && pathname.startsWith('/attempts/'));
+                shownPath === href || shownPath.startsWith(`${href}/`) || (href === '/assessments' && shownPath.startsWith('/attempts/'));
               return (
                 <li key={href}>
                   <Link
@@ -381,9 +481,19 @@ export function AdminShellClient({
           'print:min-h-0 print:pl-0'
         )}
       >
+        {busy && (
+          // Sticks under the phone's top bar, at the very top on a laptop. No height of its own: nothing moves.
+          <div aria-hidden className="sticky top-14 z-10 h-0 lg:top-0 print:hidden">
+            <div className="h-1 overflow-hidden bg-mist">
+              <div className="page-progress h-full w-1/4 rounded-full bg-teal" />
+            </div>
+          </div>
+        )}
         {readOnly && <ReadOnlyBanner superAdmin={isSuperAdmin} />}
         <main className="mx-auto w-full min-w-0 max-w-300 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-10 print:max-w-none print:p-0">
-          {children}
+          {busy && !busy.samePath && <PageLoading title={navItems.find((n) => n.href === busy.path)?.label ?? null} />}
+          {/* The page being left stays in place, only out of sight, until the next one arrives. */}
+          <div hidden={!!busy && !busy.samePath}>{children}</div>
         </main>
         <Footer className="print:hidden" />
       </div>

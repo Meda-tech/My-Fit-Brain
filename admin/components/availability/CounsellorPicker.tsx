@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useGo } from '../nav-signal';
 import { inputClasses } from '../brand';
 
 // Pick a counsellor: opens the same month for them.
@@ -13,13 +13,13 @@ export function CounsellorPicker({
   counsellorId: string;
   month: string;
 }) {
-  const router = useRouter();
+  const go = useGo();
   return (
     <label className="block w-full sm:w-72">
       <span className="sr-only">Counsellor</span>
       <select
         value={counsellorId}
-        onChange={(e) => router.push(`/availability?${new URLSearchParams({ c: e.target.value, m: month })}`, { scroll: false })}
+        onChange={(e) => go(`/availability?${new URLSearchParams({ c: e.target.value, m: month })}`)}
         className={inputClasses}
       >
         {counsellors.map((c) => (

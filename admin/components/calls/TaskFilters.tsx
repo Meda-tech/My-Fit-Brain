@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useGo } from '../nav-signal';
 import { cn, inputClasses } from '../brand';
 import { TASK_SHOWS, TASK_SHOW_LABELS, tasksHref, type TaskShow } from '../../lib/calls';
 
@@ -21,7 +21,7 @@ export function TaskFilters({
   /** Super admins: the extra filter "Presentations not marked done". */
   showUnmarked?: boolean;
 }) {
-  const router = useRouter();
+  const go = useGo();
 
   return (
     <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -49,7 +49,7 @@ export function TaskFilters({
           <span className="sr-only">Staff member</span>
           <select
             value={coordinatorId}
-            onChange={(e) => router.push(tasksHref(e.target.value, show), { scroll: false })}
+            onChange={(e) => go(tasksHref(e.target.value, show))}
             className={inputClasses}
           >
             <option value="">Everyone</option>

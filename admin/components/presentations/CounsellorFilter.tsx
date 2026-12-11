@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useGo } from '../nav-signal';
 import { inputClasses } from '../brand';
 
 // Super admins: show one counsellor's rows, or everyone's. `param` is the query key; `base` the page address.
@@ -18,7 +18,7 @@ export function CounsellorFilter({
   /** Other query values to keep (e.g. the tasks filter). */
   keep?: Record<string, string>;
 }) {
-  const router = useRouter();
+  const go = useGo();
   return (
     <label className="block w-full sm:w-72">
       <span className="sr-only">Counsellor</span>
@@ -27,7 +27,7 @@ export function CounsellorFilter({
         onChange={(e) => {
           const q = new URLSearchParams(keep);
           if (e.target.value) q.set(param, e.target.value);
-          router.push(q.size ? `${base}?${q}` : base, { scroll: false });
+          go(q.size ? `${base}?${q}` : base);
         }}
         className={inputClasses}
       >
