@@ -425,6 +425,38 @@ export async function listPurchases(tab: PurchaseTab, page: number): Promise<{ r
   return { rows: await withNames(db, (data ?? []) as unknown as RawPurchase[], profile.role === 'super_admin'), total: count ?? 0 };
 }
 
+/** The address filter for one client's rows: linked to the client, or not linked yet and made with the client's number. */
+export function clientRowsFilter(client: { id: string; phone: string }): string {
+  // Purchases hold the number as +91…; an older client record may hold 91… or the 10 digits.
+  const forms = [...new Set([client.phone, `+91${client.phone.slice(-10)}`])].map((p) => `"${p.replace(/"/g, '')}"`);
+  return `client_id.eq.${client.id},and(client_id.is.null,phone.in.(${forms.join(',')}))`;
+}
+
+/**
+ * One client's assessment rows, newest first: purchases, open tries and tries closed as Not interested (the same rows
+ * as the All tab). RLS decides: a coordinator gets rows only for their own clients.
+ */
+export async function listClientPurchases(client: { id: string; phone: string }): Promise<PurchaseRow[]> {
+  const { profile } = await requireStaff();
+  if (!canViewPurchases(profile.role)) return [];
+  preload(staffNames(), questionnaireNames(), packageAmounts());
+  const db = await createClient();
+  const { data, error } = await db
+    .from('purchases')
+    .select(COLUMNS)
+    .eq('kind', 'assessment')
+    .or(SHOWN)
+    .or(clientRowsFilter(client))
+    .order('created_at', { ascending: false })
+    .order('id')
+    .limit(100);
+  if (error) {
+    if (error.code === '42P01') return [];
+    throw new Error(`Could not read the client's purchases: ${error.message}`);
+  }
+  return withNames(db, (data ?? []) as unknown as RawPurchase[], profile.role === 'super_admin');
+}
+
 /**
  * One row with its journey, payments (tries) and calls with their history, or null when it does not exist, is a
  * replaced attempt, or is not the staff member's.

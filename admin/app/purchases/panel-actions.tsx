@@ -6,7 +6,9 @@ import { PurchasePanel } from '../../components/purchases/PurchasePanel';
 import { PanelNote } from '../../components/panel/PanelNote';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Where = 'purchases' | 'tasks';
+/** The page the row was opened on: Purchases, My tasks, or the Purchases section of a client's page. */
+type Where = 'purchases' | 'tasks' | 'clients';
+const CLOSE_HREF: Record<Where, string> = { purchases: '/purchases', tasks: '/tasks', clients: '/clients' };
 
 // The side panel of one purchase, for a row opened in the browser (PanelHost): the list page does not load again.
 // It only reads, with the same checks and the same reads as the pages: getPurchase() uses the staff member's own
@@ -24,7 +26,7 @@ async function PurchasePanelLoader({ where, id }: { where: Where; id: string }) 
   return (
     <PurchasePanel
       purchase={purchase}
-      closeHref={where === 'tasks' ? '/tasks' : '/purchases'}
+      closeHref={CLOSE_HREF[where]}
       now={new Date()}
       canCancelBooking={superAdmin}
       canReschedule={superAdmin || staff.profile.role === 'coordinator'}
@@ -33,6 +35,6 @@ async function PurchasePanelLoader({ where, id }: { where: Where; id: string }) 
 }
 
 export async function loadPurchasePanelAction(where: Where, id: string): Promise<React.ReactNode> {
-  if ((where !== 'purchases' && where !== 'tasks') || typeof id !== 'string' || !UUID.test(id)) return null;
+  if (!Object.hasOwn(CLOSE_HREF, where) || typeof id !== 'string' || !UUID.test(id)) return null;
   return <PurchasePanelLoader where={where} id={id} />;
 }

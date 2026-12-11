@@ -159,20 +159,18 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
                     <th className="whitespace-nowrap hidden px-5 py-3 font-semibold @[52rem]:table-cell">Location</th>
                     <th className="whitespace-nowrap px-5 py-3 font-semibold">Login status</th>
                     <th className="whitespace-nowrap hidden px-5 py-3 font-semibold @[70rem]:table-cell">Added by</th>
-                    <th className="whitespace-nowrap px-5 py-3 text-right font-semibold">
-                      <span className="sr-only">Action</span>
-                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-sand">
                   {clients.map((client) => (
-                    <tr key={client.id} className="transition-colors hover:bg-mist/50">
+                    <tr key={client.id} className="relative transition-colors hover:bg-mist/50">
                       <td className="px-5 py-3.5 font-semibold text-ink">
-                        <Link href={`/clients/${client.id}`} className="hover:text-teal">
+                        {/* The link covers the whole row. */}
+                        <Link href={`/clients/${client.id}`} className="after:absolute after:inset-0">
                           {client.full_name}
                         </Link>
                         {client.email && (
-                          <span className="block text-[13px] font-normal text-ink-muted">
+                          <span className="block break-all text-[13px] font-normal text-ink-muted">
                             {client.email}
                           </span>
                         )}
@@ -183,20 +181,14 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
                       <td className="hidden px-5 py-3.5 text-ink-soft @[60rem]:table-cell whitespace-nowrap">
                         {client.gender}, {client.age} yrs · {client.marital_status}
                       </td>
-                      <td className="hidden px-5 py-3.5 text-ink-muted @[52rem]:table-cell whitespace-nowrap">
+                      <td className="hidden px-5 py-3.5 text-ink-muted @[52rem]:table-cell">
                         {[client.city, client.state].filter(Boolean).join(', ') || '—'}
                       </td>
                       <td className="px-5 py-3.5">
                         <ClientStatusPill linked={!!client.auth_user_id} />
                       </td>
-                      <td className="hidden px-5 py-3.5 text-ink-muted @[70rem]:table-cell whitespace-nowrap">
+                      <td className="hidden px-5 py-3.5 text-ink-muted @[70rem]:table-cell">
                         {client.creator_name || 'Direct / System'}
-                      </td>
-                      <td className="px-5 py-3.5 text-right">
-                        <ButtonLink href={`/clients/${client.id}`} variant="secondary" size="sm">
-                          <span>View</span>
-                          <ChevronRight size={16} strokeWidth={2} aria-hidden />
-                        </ButtonLink>
                       </td>
                     </tr>
                   ))}

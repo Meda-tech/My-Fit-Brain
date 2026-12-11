@@ -16,7 +16,7 @@ import {
   type PackageSettings,
 } from '../package';
 import { PROOF_UPLOAD_FAILED, STORAGE_NOT_SET_UP } from './offline-payments';
-import { canViewPurchases, nameLookup } from './purchases';
+import { canViewPurchases, clientRowsFilter, nameLookup } from './purchases';
 import { PENDING_FOLLOW_UP_WORKING_HOURS, addWorkingHours, fromIstInput } from '../calls';
 
 // Package (step 6; part payments and CRM since 2026-11-24): settings (super admins), the manual package payment and
@@ -346,17 +346,20 @@ export interface PackagePurchaseRow {
   sessions: number | null;
 }
 
-/** Package purchases (super admins only here; the CRM page is where they are worked on). */
-export async function listPackagePurchases(): Promise<PackagePurchaseRow[]> {
+/**
+ * Package purchases (super admins only here; the CRM page is where they are worked on). With `client`: only that
+ * client's packages (the Purchases section of the client's page).
+ */
+export async function listPackagePurchases(client?: { id: string; phone: string }): Promise<PackagePurchaseRow[]> {
   const { profile } = await requireStaff();
   if (profile.role !== 'super_admin') return [];
   const db = await createClient();
-  const { data, error } = await db
+  let q = db
     .from('purchases')
     .select('id, parent_purchase_id, phone, client_id, coordinator_id, amount_paise, status, source, paid_at')
-    .eq('kind', 'package')
-    .order('paid_at', { ascending: false })
-    .limit(500);
+    .eq('kind', 'package');
+  if (client) q = q.or(clientRowsFilter(client));
+  const { data, error } = await q.order('paid_at', { ascending: false }).limit(500);
   if (error) throw new Error(`Could not read package purchases: ${error.message}`);
   type Raw = Omit<PackagePurchaseRow, 'client_name' | 'coordinator_name' | 'package_name' | 'sessions' | 'paid_paise'> & { client_id: string | null; coordinator_id: string | null };
   const raw = (data ?? []) as unknown as Raw[];

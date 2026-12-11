@@ -401,6 +401,21 @@ results with you"). The client never sees a report in the app.
   `admin/test/journey.test.ts`), shown by `components/purchases/JourneyView.tsx`. Payments (assessment and package,
   with proof links) collapsed below. No separate Call history section. Cards below wide screens (xl), a table on
   wide screens.
+- **Purchases on a client's page** (owner, 2026-12-11; `/clients/<id>`, `components/purchases/ClientPurchases.tsx`;
+  no SQL): a **Purchases** section above Assessments, for super admins and coordinators (`canViewPurchases()`;
+  counsellors do not get the section). Each assessment row of that client, newest first (purchases, open tries and
+  tries closed as Not interested, like the All tab; linked to the client, or not linked yet and made with the client's
+  number: `listClientPurchases()`, `clientRowsFilter()`): assessment, amount, paid date, "Now: <stage>", presentation
+  and package lines, coordinator, open call, status pill. A row opens the SAME right-side panel as Purchases
+  (`PanelLink` + `PanelHost`, `loadPurchasePanelAction('clients', id)`, `?open=<id>`); a save inside it renders the
+  client's page again. Right under its assessment row, super admins see the started **Package** (name, sessions,
+  amount, paid so far, started; "Started" / "Fully paid"), which opens in CRM (`listPackagePurchases(client)`). The
+  database decides as everywhere: a coordinator gets rows only for their own clients ("No purchases to show. You see
+  the purchases of your own clients.") and never a Package row. The row pieces shared with the Purchases page live in
+  `components/purchases/row-parts.tsx` (`stageText`, `rowTime`, `triesText`, `PresentationLine`, `CallDue`).
+- **Client records** (`/clients`, owner, 2026-12-11): no View column; the whole row opens the client (the name is the
+  link and covers the row, as on Purchases); location, email and "Added by" wrap, so the table never scrolls sideways.
+  The client's page has no "New client" button (Create client is on the list); its only action is Add manual payment.
 
 ### Calls and My tasks (step 2, owner 2026-11-20)
 
@@ -1375,6 +1390,8 @@ existing migrations, `.env*` files.
 - **Done: policy tick box, 2026-12-07** (branch `step-policy-consent`, fast-forwarded into `main` and pushed): the
   required Terms / Privacy (/ Refund) tick box at registration and on both payment screens, refund policy covering the
   package, privacy page without an under-18 refund line. Client app only; no SQL.
+- **Built, not merged: Purchases on a client's page, clickable client rows, 2026-12-11** (branch
+  `step-client-purchases`, from `main`): admin app only, **no SQL**. Tested on staging with the fake logins.
 - **Done: admin speed, steps 1 and 2, 2026-12-11, 12:10 pm IST** (branches `step-admin-speed` +
   `step-access-rules-speed`, fast-forwarded into `main` and pushed). Step 1, admin app only, no SQL: side panels open
   at once and load only their own content, every click shows a loading state, fewer database trips per page. Step 2:
