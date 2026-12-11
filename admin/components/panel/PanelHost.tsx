@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { SidePanel } from '../purchases/SidePanel';
-import { Button, cn } from '../brand';
+import { cn } from '../brand';
 import { PanelCloseContext } from './panel-context';
 import { panelLabel } from './panel-label';
+import { PanelNote } from './PanelNote';
 
 type Loaded = { open: number; node: React.ReactNode; failed: boolean };
 
@@ -13,7 +14,8 @@ type Loaded = { open: number; node: React.ReactNode; failed: boolean };
 //
 //   * Opening a row (PanelLink) and closing the panel change ONLY the address, in the browser. The list is not
 //     loaded again: the panel's frame shows at once, and `load` (a server action that only reads) brings the
-//     content of that one panel.
+//     content of that one panel. `load` answers with a server component that reads while React renders it, so the
+//     content may still be on its way when the answer arrives: the placeholder stays until it is there.
 //   * Whenever the SERVER renders the page for an address that has a panel open (a reload, a link from another page,
 //     and after every save, which re-renders the page), it passes that panel as `children` with the id it looked
 //     for (`serverId`) and the time of the render (`stamp`). That panel is the freshest, so it is shown as it is.
@@ -31,7 +33,7 @@ export function PanelHost({
   serverId: string | null;
   /** When the server rendered the page (ms): tells one server render from the next. */
   stamp: number;
-  /** Reads one panel on the server: its content, or null when it does not exist or is not this staff member's. */
+  /** Reads one panel on the server: its content (or its own "could not open" note); null for an id it refuses. */
   load: (id: string) => Promise<React.ReactNode>;
   /** The panel the server rendered for `serverId`, if it found one. */
   children?: React.ReactNode;
@@ -87,33 +89,22 @@ export function PanelHost({
   if (openId === null || hidden === open.n) return null;
 
   const mine = !fromServer && loaded !== null && loaded.open === open.n ? loaded : null;
-  let body: React.ReactNode;
-  if (fromServer) body = children || <PanelNote />;
-  else if (mine?.failed) body = <PanelNote retry={() => setTries((t) => t + 1)} />;
-  else if (mine) body = mine.node || <PanelNote />;
-  else {
-    body = (
-      <SidePanel title={panelLabel(openId) ?? <span className="block h-6 w-44 rounded-full bg-sand/70 motion-safe:animate-pulse" />}>
-        <PanelSkeleton />
-      </SidePanel>
-    );
-  }
-  return <PanelCloseContext.Provider value={close}>{body}</PanelCloseContext.Provider>;
-}
-
-/** The panel when its row could not be read (it changed, or the connection failed). */
-function PanelNote({ retry }: { retry?: () => void }) {
-  return (
-    <SidePanel title="Could not open">
-      <p className="m-0 text-[15px] text-ink-soft">
-        {retry ? 'This could not be loaded. Please check your connection and try again.' : 'This row could not be opened. It may have changed. Please close this and open it again from the list.'}
-      </p>
-      {retry && (
-        <Button type="button" variant="secondary" className="mt-4" onClick={retry}>
-          Try again
-        </Button>
-      )}
+  const waiting = (
+    <SidePanel title={panelLabel(openId) ?? <span className="block h-6 w-44 rounded-full bg-sand/70 motion-safe:animate-pulse" />}>
+      <PanelSkeleton />
     </SidePanel>
+  );
+  // The panel's content; undefined while it is still being asked for.
+  let content: React.ReactNode | undefined;
+  if (fromServer) content = children || <PanelNote />;
+  else if (mine?.failed) content = <PanelNote retry={() => setTries((t) => t + 1)} />;
+  else if (mine) content = mine.node || <PanelNote />;
+  return (
+    <PanelCloseContext.Provider value={close}>
+      {/* The panel loaded here and the one the server renders after a save sit in the same place, so React updates
+          the open panel where it is (its scroll position stays) instead of building it again. */}
+      {content === undefined ? waiting : <Suspense fallback={waiting}>{content}</Suspense>}
+    </PanelCloseContext.Provider>
   );
 }
 
