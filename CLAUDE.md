@@ -1289,6 +1289,12 @@ existing migrations, `.env*` files.
     the page again) and passes it to `PanelHost` as `children` with `serverId` and `stamp`; it takes the loaded
     panel's place without being rebuilt (the scroll position stays). A new list page with a side panel uses the
     same three pieces; never a `<Link href="?open=…">` for a row of the same page.
+  - **Side panels slide** (owner, 2026-12-11; `components/purchases/SidePanel.tsx`, the one panel of Purchases, My
+    tasks, a client's page, CRM, Team follow-ups and Counsellor availability): in from the right and out again in
+    200 ms while the backdrop fades, like the side sheet of Payments. One open shows two panels one after the other
+    (the placeholder, then the content), so `PanelHost` keeps the slide's clock (`PanelSlideContext`) and the
+    second carries on where the first is: never a second slide. Closing slides out first, then changes the address.
+    A panel the server drew (a reload) does not slide in. Nothing moves when the device asks for less motion.
   - **A panel loader reads inside a server component, never in the action's own body.** React `cache()` (one staff
     check, one read of the staff names per request) works only while React renders; in an action's body every
     service asks again (measured: 18 database calls in 5 steps, against 8 in 2). So the action only checks the id's
@@ -1433,4 +1439,6 @@ existing migrations, `.env*` files.
 - **Built, not merged: the Payments page in three lists, 2026-12-11** (branch `step-payments-page`, from `main`):
   All · Assessment payments · Package payments, money cards for each, one Filters button with a side sheet, one
   table, export of the list on screen. Admin app only; **no SQL**. Tested on staging with the fake logins.
+- **Built, not merged: side panels slide in and out, 2026-12-11** (branch `step-smooth-panels`, from
+  `step-payments-page`): admin app only; **no SQL**.
 - Next: Task 07 — polish.

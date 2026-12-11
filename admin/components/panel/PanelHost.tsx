@@ -1,10 +1,10 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { SidePanel } from '../purchases/SidePanel';
 import { cn } from '../brand';
-import { PanelCloseContext } from './panel-context';
+import { PanelCloseContext, PanelSlideContext, type PanelSlide } from './panel-context';
 import { panelLabel } from './panel-label';
 import { PanelNote } from './PanelNote';
 
@@ -86,6 +86,23 @@ export function PanelHost({
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
   }, [param, openN]);
 
+  // The slide of this open (see PanelSlide): when it began, and whether the panel is already on its way out.
+  const slideRef = useRef<{ open: number; at: number; leaving: boolean } | null>(null);
+  const slide = useMemo<PanelSlide>(
+    () => ({
+      elapsed: () => {
+        const now = performance.now();
+        if (slideRef.current?.open !== openN) slideRef.current = { open: openN, at: now, leaving: false };
+        return now - slideRef.current.at;
+      },
+      leave: () => {
+        if (slideRef.current?.open === openN) slideRef.current.leaving = true;
+      },
+      leaving: () => slideRef.current?.open === openN && slideRef.current.leaving,
+    }),
+    [openN]
+  );
+
   if (openId === null || hidden === open.n) return null;
 
   const mine = !fromServer && loaded !== null && loaded.open === open.n ? loaded : null;
@@ -101,9 +118,11 @@ export function PanelHost({
   else if (mine) content = mine.node || <PanelNote />;
   return (
     <PanelCloseContext.Provider value={close}>
-      {/* The panel loaded here and the one the server renders after a save sit in the same place, so React updates
-          the open panel where it is (its scroll position stays) instead of building it again. */}
-      {content === undefined ? waiting : <Suspense fallback={waiting}>{content}</Suspense>}
+      <PanelSlideContext.Provider value={slide}>
+        {/* The panel loaded here and the one the server renders after a save sit in the same place, so React updates
+            the open panel where it is (its scroll position stays) instead of building it again. */}
+        {content === undefined ? waiting : <Suspense fallback={waiting}>{content}</Suspense>}
+      </PanelSlideContext.Provider>
     </PanelCloseContext.Provider>
   );
 }
