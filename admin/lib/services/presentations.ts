@@ -70,11 +70,7 @@ function startsAt(date: string, time: string | null): string {
 async function toRows(raw: RawRow[]): Promise<PresentationRow[]> {
   const admin = createAdminClient();
   const items = raw.map((r) => ({ r, p: one(r.purchases) })).filter((x): x is { r: RawRow; p: RowPurchase } => !!x.p);
-  const names = await nameLookup(
-    admin as unknown as Parameters<typeof nameLookup>[0],
-    items.map(({ p }) => p),
-    items.map(({ r }) => r.counsellor_id)
-  );
+  const names = await nameLookup(admin as unknown as Parameters<typeof nameLookup>[0], items.map(({ p }) => p));
   return items.map(({ r, p }) => {
     const paid = (p.purchase_payments ?? []).map((l) => one(l.payments)).find((x) => x?.status === 'paid' && x.attempt_id);
     return {

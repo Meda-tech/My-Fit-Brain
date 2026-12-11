@@ -11,11 +11,17 @@ interface AdminShellProps {
 }
 
 export async function AdminShell({ fullName, role, children }: AdminShellProps) {
-  const [cookieStore, readOnly] = await Promise.all([cookies(), getReadOnly()]);
+  const cookieStore = await cookies();
   const initialCollapsed = cookieStore.get(SIDEBAR_COOKIE)?.value === 'collapsed';
+  // Read-only mode is only a banner here (every save checks the switch itself, on the server), so the page does not
+  // wait for it: the answer follows the page and the banner shows when it is there.
+  const readOnly = getReadOnly().then(
+    (state) => state.on,
+    () => false
+  );
 
   return (
-    <AdminShellClient fullName={fullName} role={role} initialCollapsed={initialCollapsed} readOnly={readOnly.on}>
+    <AdminShellClient fullName={fullName} role={role} initialCollapsed={initialCollapsed} readOnly={readOnly}>
       {children}
     </AdminShellClient>
   );

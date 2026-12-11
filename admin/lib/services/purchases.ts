@@ -17,6 +17,7 @@ import type { Presentation, PresentationMove } from '../booking';
 import { readMilestones, type Milestone, type PackagePayment, type PackageState } from '../package';
 import { PLAN_COLUMNS, readPlans } from '../package-plan';
 import type { PaymentProvider, PaymentStatus, RefundStatus } from './payments';
+import { preload, questionnaireNames, staffNames } from './lookups';
 
 // Purchases (step 1) and their calls (step 2). Reads use the staff session, so RLS decides: super admins see every
 // row, a coordinator only the rows of their own clients, counsellors none. Nothing here writes: the database keeps
@@ -147,7 +148,9 @@ type Db = SupabaseClient;
 
 const COLUMNS =
   'id, kind, test_code, phone, client_id, amount_paise, status, closed_reason, source, coordinator_id, paid_at, created_at, before_system, ' +
-  'purchase_stages(stage, position, planned_at, done_at, status), purchase_payments(payments(created_at, status, attempt_id)), ' +
+  // The linked client's name and how far each paid try's assessment got come with the row (no second trip).
+  'clients!purchases_client_id_fkey(full_name), ' +
+  'purchase_stages(stage, position, planned_at, done_at, status), purchase_payments(payments(created_at, status, attempt_id, attempts(status))), ' +
   'calls(id, kind, status, outcome, due_at, closed_at), ' +
   'presentation_bookings(id, counsellor_id, on_date, start_time, end_time, marked_by_admin, status, booked_at, booked_by_name, done_at, done_by_name, ' +
   'presentation_booking_moves(moved_at, moved_by_name, reason, from_counsellor_name, from_date, from_start, from_end, to_counsellor_name, to_date, to_start, to_end)), ' +
@@ -169,6 +172,8 @@ interface RawPurchase {
   test_code: string;
   phone: string;
   client_id: string | null;
+  /** The linked client, as this staff member may read it. */
+  clients: One<{ full_name: string }>;
   amount_paise: number;
   status: PurchaseRowStatus;
   closed_reason: 'replaced' | 'not_interested' | 'not_needed' | null;
@@ -177,7 +182,7 @@ interface RawPurchase {
   paid_at: string | null;
   created_at: string;
   purchase_stages: StageRow[] | null;
-  purchase_payments: { payments: One<{ created_at: string; status: string; attempt_id: string | null }> }[] | null;
+  purchase_payments: { payments: One<RawTry> }[] | null;
   calls: { id: string; kind: CallKind; status: string; outcome: CallOutcome | null; due_at: string; closed_at: string | null }[] | null;
   presentation_bookings: (Omit<Presentation, 'counsellor_name' | 'moves'> & { status: string; presentation_booking_moves: PresentationMove[] | null })[] | null;
   package_payments: RawPackagePayment[] | null;
@@ -286,57 +291,48 @@ export interface NameLookup {
   test: (code: string) => string;
 }
 
-/** Names for rows: the client (linked, else registered with the number), the coordinator, the assessment. */
-export async function nameLookup(
-  db: Db,
-  rows: { client_id: string | null; phone: string; coordinator_id: string | null }[],
-  /** Other staff whose names are needed (e.g. counsellors). */
-  extraProfileIds: string[] = []
-): Promise<NameLookup> {
-  const clientIds = [...new Set(rows.map((r) => r.client_id).filter((v): v is string => !!v))];
+/**
+ * Names for rows: the client (linked, else registered with the number), any staff member (coordinator, counsellor),
+ * the assessment. The staff and assessment names are the request's shared lookups (read once, see lookups.ts). A row
+ * that brings its linked client's name (`client_name`, read together with the row; null = not readable) needs no
+ * read here; the only read left then is for numbers not linked to a client.
+ */
+export async function nameLookup(db: Db, rows: { client_id: string | null; phone: string; client_name?: string | null }[]): Promise<NameLookup> {
+  const clientIds = [...new Set(rows.filter((r) => r.client_name === undefined).map((r) => r.client_id).filter((v): v is string => !!v))];
   const phones = [...new Set(rows.filter((r) => !r.client_id).map((r) => r.phone))];
   // Client phones are stored as +91…; older rows may hold 91… or the 10 digits.
   const phoneForms = phones.flatMap((p) => [p, p.replace(/^\+/, ''), p.slice(-10)]);
-  const coordIds = [...new Set([...rows.map((r) => r.coordinator_id), ...extraProfileIds].filter((v): v is string => !!v))];
-  const [byId, byPhone, coords, tests] = await Promise.all([
+  const [byId, byPhone, staffName, testName] = await Promise.all([
     clientIds.length ? db.from('clients').select('id, full_name').in('id', clientIds) : null,
     phoneForms.length ? db.from('clients').select('full_name, phone').in('phone', phoneForms) : null,
-    // Coordinators cannot read other profiles under RLS; the role was checked by the caller.
-    coordIds.length ? createAdminClient().from('profiles').select('id, full_name').in('id', coordIds) : null,
-    db.from('questionnaires').select('code, name_en'),
+    staffNames(),
+    questionnaireNames(),
   ]);
   const idName = new Map(((byId?.data ?? []) as { id: string; full_name: string }[]).map((c) => [c.id, c.full_name]));
+  for (const r of rows) if (r.client_id && r.client_name) idName.set(r.client_id, r.client_name);
   const phoneName = new Map(((byPhone?.data ?? []) as { full_name: string; phone: string }[]).map((c) => [c.phone.slice(-10), c.full_name]));
-  const coordName = new Map(((coords?.data ?? []) as { id: string; full_name: string }[]).map((c) => [c.id, c.full_name]));
-  const testName = new Map(((tests.data ?? []) as { code: string; name_en: string }[]).map((t) => [t.code, t.name_en]));
   return {
     client: (r) => (r.client_id ? idName.get(r.client_id) ?? null : phoneName.get(r.phone.slice(-10)) ?? null),
-    coordinator: (id) => (id ? coordName.get(id) ?? null : null),
+    coordinator: (id) => (id ? staffName.get(id) ?? null : null),
     test: (code) => testName.get(code) ?? code,
   };
 }
 
-type RawTry = { created_at: string; status: string; attempt_id: string | null };
+/** One payment (try) of a row; a paid one carries the assessment it started. */
+type RawTry = { created_at: string; status: string; attempt_id: string | null; attempts?: One<{ status: string }> };
 
-/** How far the client got with the assessment of each paid row (only ids of rows the staff member may see). */
-async function assessmentProgress(raw: RawPurchase[]): Promise<Map<string, AssessmentProgress>> {
-  const tries = (r: RawPurchase) => (r.purchase_payments ?? []).map((l) => one(l.payments)).filter((p): p is RawTry => !!p);
-  const ids = [...new Set(raw.flatMap((r) => tries(r).map((p) => p.attempt_id).filter((v): v is string => !!v)))];
-  const { data } = ids.length ? await createAdminClient().from('attempts').select('id, status').in('id', ids) : { data: [] };
-  const status = new Map(((data ?? []) as { id: string; status: string }[]).map((a) => [a.id, a.status]));
-  return new Map(
-    raw.map((r) => {
-      const s = tries(r).map((p) => (p.attempt_id ? status.get(p.attempt_id) : undefined));
-      const progress: AssessmentProgress = s.includes('completed') ? 'completed' : s.includes('in_progress') ? 'in_progress' : 'not_started';
-      return [r.id, progress];
-    })
-  );
+/** How far the client got with the assessment, from the row's own tries. */
+export function assessmentProgressOf(tries: { attempts?: One<{ status: string }> }[]): AssessmentProgress {
+  const s = tries.map((p) => one(p.attempts ?? null)?.status);
+  return s.includes('completed') ? 'completed' : s.includes('in_progress') ? 'in_progress' : 'not_started';
 }
 
 async function withNames(db: Db, raw: RawPurchase[], fullView: boolean): Promise<PurchaseRow[]> {
-  const counsellorIds = raw.flatMap((r) => (r.presentation_bookings ?? []).filter((b) => b.status === 'booked').map((b) => b.counsellor_id));
-  const [names, progress, amounts] = await Promise.all([nameLookup(db, raw, counsellorIds), assessmentProgress(raw), packageAmounts()]);
-  return raw.map(({ purchase_stages, purchase_payments, calls, presentation_bookings, package_payments, package_plans, client_id, coordinator_id, closed_reason, ...r }) => {
+  const [names, amounts] = await Promise.all([
+    nameLookup(db, raw.map((r) => ({ client_id: r.client_id, phone: r.phone, client_name: one(r.clients)?.full_name ?? null }))),
+    packageAmounts(),
+  ]);
+  return raw.map(({ purchase_stages, purchase_payments, calls, presentation_bookings, package_payments, package_plans, client_id, clients: linked, coordinator_id, closed_reason, ...r }) => {
     const packageCall = (calls ?? []).find((c) => c.kind === 'package') ?? null;
     // The call that closed when the package started: the Pending payment call after a part payment, else the Package call.
     const startCall = (calls ?? []).find((c) => c.kind === 'pending_payment') ?? packageCall;
@@ -352,14 +348,14 @@ async function withNames(db: Db, raw: RawPurchase[], fullView: boolean): Promise
     return {
       ...r,
       test_name: names.test(r.test_code),
-      client_name: names.client({ client_id, phone: r.phone }),
+      client_name: one(linked)?.full_name ?? names.client({ client_id, phone: r.phone }),
       coordinator_name: names.coordinator(coordinator_id),
       not_interested: closed_reason === 'not_interested',
       tries: tries.length,
       last_tried_at: last?.created_at ?? r.created_at,
       last_try_failed: last?.status === 'failed',
       open_call: open ? { id: open.id, kind: callKind(open.kind), due_at: open.due_at } : null,
-      assessment_progress: progress.get(r.id) ?? 'not_started',
+      assessment_progress: assessmentProgressOf(tries),
       presentation: booked
         ? { id: booked.id, counsellor_id: booked.counsellor_id, counsellor_name: names.coordinator(booked.counsellor_id), on_date: booked.on_date, start_time: booked.start_time, end_time: booked.end_time, marked_by_admin: booked.marked_by_admin, booked_at: booked.booked_at, booked_by_name: booked.booked_by_name, done_at: booked.done_at, done_by_name: booked.done_by_name, moves: [...(booked.presentation_booking_moves ?? [])].sort((a, b) => a.moved_at.localeCompare(b.moved_at)) }
         : null,
@@ -405,6 +401,8 @@ export async function purchaseTabCounts(): Promise<Record<PurchaseTab, number>> 
 export async function listPurchases(tab: PurchaseTab, page: number): Promise<{ rows: PurchaseRow[]; total: number }> {
   const { profile } = await requireStaff();
   if (!canViewPurchases(profile.role)) return { rows: [], total: 0 };
+  // The names and amounts every row needs travel together with the rows.
+  preload(staffNames(), questionnaireNames(), packageAmounts());
   const db = await createClient();
   const from = (page - 1) * PURCHASE_PAGE_SIZE;
   // Assessment purchases only: Package purchases are not part of these tabs (super admins: listPackagePurchases).
@@ -442,6 +440,8 @@ export async function getPurchase(id: string): Promise<PurchaseDetail | null> {
  * follow-ups, which first checks that the row is behind one of the PC's own open tasks. `fullView`: every package payment.
  */
 export async function readPurchaseDetail(db: Db, id: string, fullView: boolean): Promise<PurchaseDetail | null> {
+  // The names and amounts the row needs travel together with it.
+  preload(staffNames(), questionnaireNames(), packageAmounts());
   // The row, its payments and its calls are read at the same time (all by id; RLS decides what this staff member
   // sees, so a row they may not see returns nothing and its payments / calls are not used).
   const [{ data }, { data: links }, { data: callData }, { data: blocked }] = await Promise.all([
@@ -470,13 +470,8 @@ export async function readPurchaseDetail(db: Db, id: string, fullView: boolean):
     .map((l) => ({ check: l.accounts_check, extra: !!l.extra_paid_at, p: one(l.payments) }))
     .filter((l): l is Link => !!l.p);
 
-  // The row's names and the staff names of its payments, at the same time.
-  const staffIds = [...new Set(raw.map((l) => l.p.recorded_by).filter((v): v is string => !!v))];
-  const [[row], { data: staff }] = await Promise.all([
-    withNames(db, [data as unknown as RawPurchase], fullView),
-    staffIds.length ? createAdminClient().from('profiles').select('id, full_name').in('id', staffIds) : Promise.resolve({ data: [] }),
-  ]);
-  const staffName = new Map(((staff ?? []) as { id: string; full_name: string }[]).map((s) => [s.id, s.full_name]));
+  // The row's names and the staff names of its payments (who recorded a manual payment).
+  const [[row], staffName] = await Promise.all([withNames(db, [data as unknown as RawPurchase], fullView), staffNames()]);
 
   const payments = raw
     .map(({ check, extra, p: { recorded_by, attempts, ...p } }) => ({

@@ -36,8 +36,8 @@ interface AdminShellClientProps {
   fullName: string;
   role: StaffRole;
   initialCollapsed: boolean;
-  /** Read-only mode is on (Settings): every page shows the banner. */
-  readOnly?: boolean;
+  /** Is read-only mode on (Settings)? Every page shows the banner while it is. Arrives just after the page. */
+  readOnly: Promise<boolean>;
   children: React.ReactNode;
 }
 
@@ -118,7 +118,7 @@ export function AdminShellClient({
   fullName,
   role,
   initialCollapsed,
-  readOnly = false,
+  readOnly: readOnlyAnswer,
   children,
 }: AdminShellClientProps) {
   const pathname = usePathname();
@@ -127,6 +127,21 @@ export function AdminShellClient({
 
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [tip, setTip] = useState<Tip>(null);
+
+  // The banner keeps its last known state from page to page (this shell stays mounted) and follows each page's answer.
+  const [readOnly, setReadOnly] = useState(false);
+  useEffect(() => {
+    let stale = false;
+    readOnlyAnswer.then(
+      (on) => {
+        if (!stale) setReadOnly(on);
+      },
+      () => {}
+    );
+    return () => {
+      stale = true;
+    };
+  }, [readOnlyAnswer]);
 
   const toggleCollapsed = () => {
     const next = !collapsed;

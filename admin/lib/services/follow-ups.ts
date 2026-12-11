@@ -11,6 +11,7 @@ import type { PackageCall, PackageSession, SessionMove } from '../sessions';
 import { followJourneyKind, isFollowTeam, type FollowKind, type FollowStaff, type FollowTask } from '../follow-ups';
 import { readPurchaseDetail, type PurchaseDetail } from './purchases';
 import { readPackageCalls } from './sessions';
+import { preload, staffNames } from './lookups';
 
 // Team follow-ups (owner, 2026-12-03): what the process coordinator (PC) reads. Read only; nothing here writes.
 // The tasks come from pc_tasks(), called with the signed-in staff member's own session: the database gives them to an
@@ -147,6 +148,8 @@ export type FollowJourney = FollowAssessmentJourney | FollowPackageJourney;
  * the list comes from pc_tasks(), so the database decides which purchases a PC may open. Read with the service role.
  */
 export async function followUpJourney(taskId: string): Promise<FollowJourney | null> {
+  // The staff names every journey needs travel together with the list.
+  preload(staffNames());
   const { tasks } = await listFollowUps();
   const task = tasks.find((t) => t.id === taskId);
   if (!task?.purchase_id) return null;
@@ -196,16 +199,8 @@ async function readPackageJourney(admin: SupabaseClient, task: FollowTask): Prom
   type RawSession = Omit<PackageSession, 'counsellor_name' | 'moves'> & { package_session_moves: RawSessionMove[] | null };
   const sessionRows = (rawSessions ?? []) as unknown as RawSession[];
 
-  // Every staff name at once: the CRM, the counsellors of the sessions and of their reschedules.
-  const staffIds = [
-    ...new Set(
-      [p.crm_id, ...sessionRows.flatMap((s) => [s.counsellor_id, ...(s.package_session_moves ?? []).flatMap((m) => [m.from_counsellor_id, m.to_counsellor_id])])].filter(
-        (v): v is string => !!v
-      )
-    ),
-  ];
-  const { data: staff } = staffIds.length ? await admin.from('profiles').select('id, full_name').in('id', staffIds) : { data: [] };
-  const name = new Map(((staff ?? []) as { id: string; full_name: string }[]).map((s) => [s.id, s.full_name]));
+  // The staff names (the CRM, the counsellors of the sessions and of their reschedules): the request's shared lookup.
+  const name = await staffNames();
   const nameOf = (v: string | null) => (v ? name.get(v) ?? null : null);
 
   return {

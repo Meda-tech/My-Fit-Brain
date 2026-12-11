@@ -18,7 +18,6 @@ import {
   fromIstInput,
   needsFollowUp,
   paymentContext,
-  type AssessmentProgress,
   type CallChoice,
   type CallKind,
   type CallReason,
@@ -26,7 +25,8 @@ import {
 } from '../calls';
 import { presentationLabel } from '../booking';
 import { isCrm } from '../roles';
-import { canViewPurchases, nameLookup, packageAmounts, packageState, type RawPackagePayment } from './purchases';
+import { assessmentProgressOf, canViewPurchases, nameLookup, packageAmounts, packageState, type RawPackagePayment } from './purchases';
+import { preload, questionnaireNames, staffNames } from './lookups';
 
 // Calls (step 2): My tasks and Mark as call done. Reads use the staff session (RLS: super admins all calls, a
 // coordinator the calls of their own clients). The one write goes through call_mark() in the database, which
@@ -58,9 +58,11 @@ interface TaskPurchase {
   test_code: string;
   phone: string;
   client_id: string | null;
+  /** The linked client, as this staff member may read it. */
+  clients: One<{ full_name: string }>;
   coordinator_id: string | null;
   paid_at: string | null;
-  purchase_payments: { payments: One<{ created_at: string; status: string; attempt_id: string | null }> }[] | null;
+  purchase_payments: { payments: One<TaskTry> }[] | null;
   status: string;
   purchase_stages: { stage: string; done_at: string | null }[] | null;
   presentation_bookings: { status: string; done_at: string | null; counsellor_id: string }[] | null;
@@ -68,6 +70,9 @@ interface TaskPurchase {
   package_payments: RawPackagePayment[] | null;
   package_plans: unknown;
 }
+
+/** One payment (try) of the purchase; a paid one carries the assessment it started. */
+type TaskTry = { created_at: string; status: string; attempt_id: string | null; attempts: One<{ status: string }> };
 
 interface RawTask {
   id: string;
@@ -82,13 +87,16 @@ interface RawTask {
 export async function listTasks(opts: { coordinatorId?: string | null }): Promise<TaskRow[]> {
   const { profile } = await requireStaff();
   if (!canViewPurchases(profile.role)) return [];
+  // The names and amounts every row needs travel together with the rows.
+  preload(staffNames(), questionnaireNames(), packageAmounts());
   const db = await createClient();
   const now = new Date();
   let q = db
     .from('calls')
     .select(
       'id, kind, due_at, purchase_id, call_logs(entry), ' +
-        'purchases!inner(test_code, phone, client_id, coordinator_id, paid_at, status, amount_paise, purchase_payments(payments(created_at, status, attempt_id)), ' +
+        // The linked client's name and how far each paid try's assessment got come with the row (no second trip).
+        'purchases!inner(test_code, phone, client_id, clients!purchases_client_id_fkey(full_name), coordinator_id, paid_at, status, amount_paise, purchase_payments(payments(created_at, status, attempt_id, attempts(status))), ' +
         'purchase_stages(stage, done_at), presentation_bookings(status, done_at, counsellor_id), ' +
         'package_payments!package_payments_purchase_id_fkey(id, amount_paise, paid_at, provider, method, status, refund_status, counted_at, after_handover, package_purchase_id, reference, proof_url, recorded_by_name, accounts_check, price_paise, advance_paise), ' +
         'package_plans(id, instalments, start_paise, total_paise, reason, created_at, created_by_name, ended_at, ended_by_name, ended_reason))'
@@ -106,25 +114,15 @@ export async function listTasks(opts: { coordinatorId?: string | null }): Promis
   const raw = ((data ?? []) as unknown as RawTask[])
     .map((t) => ({ t, p: one(t.purchases) }))
     .filter((x): x is { t: RawTask; p: TaskPurchase } => !!x.p);
-  const counsellorIds = raw.flatMap(({ p }) => (p.presentation_bookings ?? []).filter((b) => b.status === 'booked').map((b) => b.counsellor_id));
-  // The names and how far each client got with the assessment (only ids of rows the staff member may see), at
-  // the same time.
-  const attemptIds = [
-    ...new Set(
-      raw.flatMap(({ p }) => (p.purchase_payments ?? []).map((l) => one(l.payments)?.attempt_id).filter((v): v is string => !!v))
-    ),
-  ];
-  const [names, { data: attempts }, amounts] = await Promise.all([
-    nameLookup(db, raw.map(({ p }) => p), counsellorIds),
-    attemptIds.length ? createAdminClient().from('attempts').select('id, status').in('id', attemptIds) : Promise.resolve({ data: [] }),
+  const [names, amounts] = await Promise.all([
+    nameLookup(db, raw.map(({ p }) => ({ client_id: p.client_id, phone: p.phone, client_name: one(p.clients)?.full_name ?? null }))),
     packageAmounts(),
   ]);
-  const attemptStatus = new Map(((attempts ?? []) as { id: string; status: string }[]).map((a) => [a.id, a.status]));
 
   return raw.map(({ t, p }) => {
     const tries = (p.purchase_payments ?? [])
       .map((l) => one(l.payments))
-      .filter((x): x is { created_at: string; status: string; attempt_id: string | null } => !!x)
+      .filter((x): x is TaskTry => !!x)
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
     let context: string;
     // An open Package call: what is paid so far for the package (every payment is before the handover here).
@@ -145,13 +143,7 @@ export async function listTasks(opts: { coordinatorId?: string | null }): Promis
         pkg && pkg.start_paise !== null ? { paid_paise: pkg.paid_paise, start_paise: pkg.start_paise } : null
       );
     } else {
-      const statuses = tries.map((x) => (x.attempt_id ? attemptStatus.get(x.attempt_id) : undefined));
-      const progress: AssessmentProgress = statuses.includes('completed')
-        ? 'completed'
-        : statuses.includes('in_progress')
-          ? 'in_progress'
-          : 'not_started';
-      context = assessmentContext(p.paid_at, progress);
+      context = assessmentContext(p.paid_at, assessmentProgressOf(tries));
     }
     return {
       call_id: t.id,
