@@ -284,10 +284,40 @@ results with you"). The client never sees a report in the app.
   lists, one stage per purchase (`paymentStage`): Paid, not logged in · Logged in, not started · In progress
   · Completed · Payment not made ("Paid on a later try" when the number paid for the same test afterwards) ·
   Refund needed · Refunded. Rows not linked to a client show the name of the client registered with that
-  number, if any. **Export to Excel** asks which list and
-  period, then downloads an .xlsx built on request (`/payments/export`, `admin/lib/xlsx.ts`, no library,
-  nothing stored). A paid purchase that is not started can be moved to another number (logged in
+  number, if any. A paid purchase that is not started can be moved to another number (logged in
   `payment_moves`) or marked refunded (after refunding in the Razorpay dashboard).
+- **The Payments page, for the accounts and calling teams** (owner, 2026-12-11; admin app only, no SQL):
+  - **Three lists** at the top (`PaymentKindSwitch`): **All · Assessment payments · Package payments**
+    (`/payments`, `?type=assessment`, `?type=package`; the old `/payments/packages` redirects; an old link to an
+    assessment list such as `?status=not_logged_in` still opens it). The two kinds stay in their own tables
+    (`payments`, `package_payments`), each read by its own service under the staff member's rights
+    (`listPayments`, `listPackagePayments`); the All list joins them in the app, newest first
+    (`lib/services/payment-entries.ts`, `PaymentEntry`). Never a SQL union, never package logic in `payments`.
+  - **Money cards** for the list on screen, all time whatever the filters: All = Received · Assessment payments ·
+    Package payments · Manual payments; Assessment = Received and the three calling lists (as before); Package =
+    Received · Razorpay · Manual · Payment not made (`paymentSummary()`, `packagePaymentSummary()`). Received =
+    paid and not refunded, in both kinds. The list's heading says what the list on screen received, every page of
+    it: "22 payments · ₹77,000 received".
+  - **One light row** above the list (`PaymentFilterBar`): the search box and a **Filters** button with the number
+    in use. The button opens a side sheet: **Status** (with counts), **Method** (All · Razorpay · Manual · UPI ·
+    Bank transfer · Other), **Date** (All time · Today · Last 7 days · Last 30 days · This month · Pick dates),
+    then Show payments / Clear all. Filters in use show as chips with their own remove. **Statuses per list**
+    (`statusesFor()`): the assessment stages (Paid, not logged in · Logged in, not started · In progress ·
+    Completed) exist only in Assessment payments; Package has Paid · Payment not made · Refund needed · Refunded;
+    All has those plus Cancelled. Changing the list keeps the search, method and dates.
+  - **Dates** are read on one date everywhere: the date paid, else the date tried (a ready period and picked
+    dates alike; `dateBounds()`, `dateRangeFilter()`). Picked dates win over a period.
+  - **One table** for all three (`PaymentsTable`): Date · Client · Assessment / Package / Payment for · Amount ·
+    Method · Reference ID · Proof · Status. It never scrolls sideways (the page column is at most about 1,120px:
+    Reference ID and Proof join when there is room; cards below that). A row opens its side sheet: the assessment
+    payment's (with Move / Mark refunded / Cancel), or the package payment's (read only: client, coordinator,
+    package, Open purchase, method, reference, proof, recorded by, accounts check). Sheets share
+    `components/payments/sheet-parts.tsx`.
+  - **Export to Excel** downloads the list on screen (list, search and filters; the dialog says which and how many
+    rows), built on request (`/payments/export`, `admin/lib/xlsx.ts`, no library, nothing stored): the assessment
+    columns as before, package columns for Package payments, the shared columns with a Type column for All.
+  - All the rules of lists, filters and addresses are pure and tested: `admin/lib/payment-filters.ts`,
+    `admin/test/payment-filters.test.ts`.
 - Google Sheets feed (read only): `GET /api/integrations/google-sheets/payments` in the admin app returns
   purchase_id (the payments row id, the sheet's key), payment_time (paid, else tried; India time), test code,
   status, payment, assessment, name, mobile (the same values as the Excel export, both use
@@ -308,7 +338,7 @@ results with you"). The client never sees a report in the app.
   who / when / why. Razorpay payments keep Mark refunded. The Payments list shows both, with method (Razorpay / UPI
   / Bank transfer / Other), reference, proof link and recorded by; manual payments carry a solid teal **Manual**
   pill. Filters for method (Razorpay, Manual = every manual payment, UPI, Bank transfer, Other) and a date range
-  (date paid, else created); the Excel export follows them.
+  (date paid, else created); the Excel export follows them (now in the Filters sheet, see "The Payments page").
 - **Google Drive** (proofs; all Google code in `admin/lib/google/drive.ts`, `uploadProof(file, paymentId)`): a
   **service account** (no OAuth, nothing stored in the database), scope `drive`, `supportsAllDrives`, uploads into
   `GOOGLE_DRIVE_FOLDER_ID` (a Shared Drive where the service account is Content manager). File name = payment ID +
@@ -598,9 +628,9 @@ results with you"). The client never sees a report in the app.
   Not interested). Until then: Client agreed – will pay (`agreed`), Call later / Not picked, Not interested; those
   older lines stay in the history.
 - **Where it shows**: Package purchases are NOT in the coordinators' Purchases tabs (assessment rows only, `kind =
-  'assessment'` in every list); super admins have the type **Package** in Purchases. Payments has a switch
-  Assessment payments · **Package payments** (`/payments/packages`; super admins all, a coordinator their own
-  clients by RLS, counsellors none). The assessment purchase's side panel shows "Package paid ₹31,500 on <date>
+  'assessment'` in every list); super admins have the type **Package** in Purchases. Payments has the list
+  **Package payments** (`/payments?type=package`, see "The Payments page"; super admins all, a coordinator their
+  own clients by RLS, counsellors none). The assessment purchase's side panel shows "Package paid ₹31,500 on <date>
   (<method>)".
 - Staging end-to-end: `supabase/staging/staging-e2e-package-setup.sql` makes two fake clients at the offer stage;
   `admin/test/staging-e2e-package-manual.test.ts` (only with `RUN_STAGING_E2E=1`) records a manual package payment
@@ -1400,4 +1430,7 @@ existing migrations, `.env*` files.
   47, 48 too); run by Claude with the owner's permission for that go-live only, after a backup
   (`D:\Tech\Meda\backups\prod-2026-12-11-1209`). From then on the owner runs production SQL again. See "Admin
   speed" in Working conventions.
+- **Built, not merged: the Payments page in three lists, 2026-12-11** (branch `step-payments-page`, from `main`):
+  All · Assessment payments · Package payments, money cards for each, one Filters button with a side sheet, one
+  table, export of the list on screen. Admin app only; **no SQL**. Tested on staging with the fake logins.
 - Next: Task 07 — polish.
