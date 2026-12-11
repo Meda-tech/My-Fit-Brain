@@ -79,6 +79,7 @@ token table).
 | 57 | `20261204000000_presentation_reschedule.sql` (Reschedule presentation: new table `presentation_booking_moves`, new function `presentation_reschedule()`, new body of `presentation_bookings_keep_trigger()`; no allowed-values list touched; removes nothing) | 2026-12-04, 4:02:09 pm IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-04-1601`), BEFORE the new admin app. Check 46: 8 true, 0 false. Also run read-only after: 30 (all true), 25 (11/11 after its fix: the row "every active booking shows as Booked" now skips presentations marked done by an admin, which have no slot; the one such row on production was the only cause, nothing to do with this file). Branch `step-report-age-gender` (with `step-presentation-reschedule`) fast-forwarded into `main` and pushed right after (also the report PDF age and gender, no SQL) |
 | 58 | `20261205000000_read_only_mode.sql` (Read-only mode: new tables `read_only_mode`, `read_only_mode_log`, new function `read_only_set()`; removes nothing; nothing existing changed) | 2026-12-05, 11:43:17 am IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-05-1142`), BEFORE the new admin app. Check 47: 6 true, 0 false; the switch is off. Branch `step-read-only-mode` fast-forwarded into `main` and pushed right after |
 | 59 | `20261205100000_package_plans.sql` (Custom payment plan per client package: new table `package_plans`, new functions `package_plan_save()`, `package_plan_clear()`, `package_plan_apply()`, `package_plan_milestones()`, `crm_plan_purchase_ids()` and the 3-argument `package_session_required()` / `package_next_milestone()`; `package_balance`, `package_settle`, `package_session_blocked`, `crm_calls_sync`, `crm_tasks`, `crm_packages` read the client's own plan before Settings; removes nothing; no allowed-values list touched) | 2026-12-05, 2:32:26 pm IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-05-1431` and a read-only check that production's six functions were the versions the file was built from), BEFORE the new admin app. Check 48: 10 true, 0 false (27, 37, 38, 39, 40, 42, 47 all true too); no custom plan exists yet. Branch `step-package-plans` fast-forwarded into `main` and pushed right after |
+| 60 | `20261211000000_access_rules_once_per_query.sql` (admin speed, step 2: 33 existing access rules ask their helper once per read, `(SELECT public.is_super_admin())`, instead of once per row; **changes existing access rules, with the owner's yes of 2026-12-11**; who sees or changes what is the same; no data touched; no rule, table or function added or dropped) | 2026-12-11, 12:10:47 pm IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-11-1209`; before it, check 49 read-only showed the same 33 rules as staging with the same commands and roles). The file reported 33 rules rewritten. Check 49: 5 true, 0 false. Also run read-only after: 21 (16/16), 30 (7/7), 37 (20/20), 39 (16/16), 40 (15/15), 41 (8/8), 45 (9/9), 47 (6/6), 48 (10/10). Branch `step-access-rules-speed` (with `step-admin-speed`: admin speed step 1, no SQL) fast-forwarded into `main` and pushed right after |
 
 ## One-time data fixes (not migrations)
 
@@ -89,13 +90,9 @@ token table).
 
 ## To paste later, in order
 
-1. `supabase/migrations/20261211000000_access_rules_once_per_query.sql` (admin speed, step 2: 33 existing access
-   rules ask their helper once per read, `(SELECT public.is_super_admin())`, instead of once per row; **changes
-   existing access rules, with the owner's yes of 2026-12-11**; who sees or changes what is the same; no data touched;
-   no rule, table or function added or dropped; it stops with nothing changed if a rule does not come back as
-   expected). Applied to staging on 2026-12-11. It needs no app change and can be pasted before or after the admin
-   app of step 1 goes live. Then paste `docs/tasks/49-access-rules-verify.sql`: 5 rows, all true, and the list
-   under them empty.
+Nothing waiting.
+
+(`20261211000000_access_rules_once_per_query.sql` went live on 2026-12-11, 12:10 pm IST: row 60 above.)
 
 (`20261205100000_package_plans.sql` went live on 2026-12-05, 2:32 pm IST: row 59 above.)
 
@@ -178,6 +175,7 @@ the flow), 19 clients, 25 payments; open calls: 9 Booking and 1 Payment, all due
 | Date | What | Result |
 |---|---|---|
 | 2026-12-05, 11:42 am IST | Full production backup before row 58 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-05-1142` | full.dump (pg_dump -Fc) 1,174,567 bytes; schema.sql 697,985; data.sql 1,765,594 |
+| 2026-12-11, 12:09 pm IST | Full production backup before row 60 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-11-1209` | full.dump (pg_dump -Fc) 1,254,385 bytes; schema.sql 720,723; data.sql 1,986,791 |
 | 2026-12-05, 2:31 pm IST | Full production backup before row 59 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-05-1431` | full.dump (pg_dump -Fc) 1,184,004 bytes; schema.sql 703,985; data.sql 1,769,241 |
 | 2026-12-04, 4:01 pm IST | Full production backup before row 57 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-04-1601` | full.dump (pg_dump -Fc) 1,157,800 bytes; schema.sql 687,441; data.sql 1,753,350 |
 | 2026-12-04, 12:52 pm IST | Full production backup before row 56 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-04-1252` | full.dump (pg_dump -Fc) 1,146,140 bytes; schema.sql 680,316; data.sql 1,743,157 |

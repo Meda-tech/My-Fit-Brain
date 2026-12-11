@@ -1234,7 +1234,7 @@ existing migrations, `.env*` files.
     30 minutes shows on the next load; paid / completed / booked are instant through the triggers);
   - after a server action that calls `revalidatePath` for the current page, do not also call `router.refresh()`
     (it renders the whole page a second time). Keep `router.refresh()` only after `fetch` to an API route.
-- **Admin speed, step 1** (owner, 2026-12-11; admin app only, no SQL; branch `step-admin-speed`):
+- **Admin speed, step 1** (owner, 2026-12-11; admin app only, no SQL; on `main` since 2026-12-11):
   - **Side panels open in the browser** (`admin/components/panel/`). A row is a `PanelLink`: a click changes only the
     address (`?open=<id>`, `history.pushState`), the page is not loaded again. The page wraps its panel in
     `PanelHost`, which shows the panel's frame at once (the client's name, grey placeholders) and asks ONE read-only
@@ -1266,8 +1266,8 @@ existing migrations, `.env*` files.
     whole page loaded again, now 7–9 calls in 2–3 steps for the panel alone, its frame at once; closing was a full
     reload, now no call; My tasks 15 → 11 calls (super admin), 9 → 7 (coordinator), 4 steps → 3.
   - Not done: Vercel Pro (cold starts) and Supabase Pro (owner, 2026-12-11: later, while the team is testing).
-- **Admin speed, step 2: access rules ask once per read** (owner's yes, 2026-12-11; branch `step-access-rules-speed`;
-  SQL only, no app code). Migration `20261211000000_access_rules_once_per_query.sql`, checks
+- **Admin speed, step 2: access rules ask once per read** (owner's yes, 2026-12-11; on production since 2026-12-11,
+  12:10 pm IST; SQL only, no app code). Migration `20261211000000_access_rules_once_per_query.sql`, checks
   `docs/tasks/49-access-rules-verify.sql` (5 rows), behaviour test `supabase/staging/staging-test-access-rules.sql`
   (rolled back).
   - 33 of the 75 access rules called their helper once per row (`public.is_super_admin()`); they now call it once
@@ -1375,12 +1375,12 @@ existing migrations, `.env*` files.
 - **Done: policy tick box, 2026-12-07** (branch `step-policy-consent`, fast-forwarded into `main` and pushed): the
   required Terms / Privacy (/ Refund) tick box at registration and on both payment screens, refund policy covering the
   package, privacy page without an under-18 refund line. Client app only; no SQL.
-- **Built, not merged: admin speed, step 1, 2026-12-11** (branch `step-admin-speed`): side panels open at once and
-  load only their own content, every click shows a loading state, fewer database trips per page. Admin app only;
-  **no SQL**. Tested on staging with the fake logins. See "Admin speed, step 1" in Working conventions.
-- **Built, on staging, not on production: access rules ask once per read, 2026-12-11** (branch
-  `step-access-rules-speed`, started from `step-admin-speed`; owner's yes for changing the 33 existing rules):
-  `20261211000000_access_rules_once_per_query.sql` applied to staging, check 49 all true (5/5), the behaviour test
-  all true. Waiting under "To paste later, in order" in `docs/deploy/production-log.md`. It does not depend on the
-  app code of step 1 and can go to production before or after it.
+- **Done: admin speed, steps 1 and 2, 2026-12-11, 12:10 pm IST** (branches `step-admin-speed` +
+  `step-access-rules-speed`, fast-forwarded into `main` and pushed). Step 1, admin app only, no SQL: side panels open
+  at once and load only their own content, every click shows a loading state, fewer database trips per page. Step 2:
+  `20261211000000_access_rules_once_per_query.sql` on production (33 existing access rules ask their helper once per
+  read; owner's yes for changing them; same access, no data touched), check 49 all true (5/5; 21, 30, 37, 39–41, 45,
+  47, 48 too); run by Claude with the owner's permission for that go-live only, after a backup
+  (`D:\Tech\Meda\backups\prod-2026-12-11-1209`). From then on the owner runs production SQL again. See "Admin
+  speed" in Working conventions.
 - Next: Task 07 — polish.
