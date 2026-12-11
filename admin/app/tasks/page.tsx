@@ -7,6 +7,9 @@ import { AdminShell } from '../../components/AdminShell';
 import { PageHeader } from '../../components/PageHeader';
 import { Card, cn } from '../../components/brand';
 import { PurchasePanel } from '../../components/purchases/PurchasePanel';
+import { PanelHost } from '../../components/panel/PanelHost';
+import { PanelLink } from '../../components/panel/PanelLink';
+import { loadPurchasePanelAction } from '../purchases/panel-actions';
 import { CallDoneButton } from '../../components/calls/CallDoneButton';
 import { BookPresentationButton } from '../../components/booking/BookPresentationButton';
 import { BookSessionButton } from '../../components/sessions/BookSessionButton';
@@ -54,6 +57,7 @@ export default async function TasksPage({
   const staffId = superAdmin && sp.coordinator && UUID.test(sp.coordinator) ? sp.coordinator : '';
   const asked: TaskShow = isTaskShow(sp.show) ? sp.show : sp.late === '1' ? 'late' : 'all';
   const show: TaskShow = asked === 'unmarked' && !superAdmin ? 'all' : asked;
+  const openId = !crm && sp.open && UUID.test(sp.open) ? sp.open : null;
 
   // The 30-minute rule (Payment calls, package tries) runs after the page is sent, off the page's critical path:
   // a call that reaches its 30 minutes shows on the next load. Paid / completed / booked are instant (triggers).
@@ -63,7 +67,7 @@ export default async function TasksPage({
     crm ? Promise.resolve([] as TaskRow[]) : listTasks({ coordinatorId: staffId }),
     crm || superAdmin ? listCrmTasks({ crmId: staffId }) : Promise.resolve([] as CrmTaskRow[]),
     superAdmin ? listCallStaff() : Promise.resolve(null),
-    !crm && sp.open && UUID.test(sp.open) ? getPurchase(sp.open) : Promise.resolve(null),
+    openId ? getPurchase(openId) : Promise.resolve(null),
     superAdmin ? unmarkedPresentations() : Promise.resolve([] as PresentationRow[]),
   ]);
 
@@ -104,21 +108,21 @@ export default async function TasksPage({
               return (
                 <li
                   key={t.call_id}
-                  className={cn(
-                    'relative flex flex-col gap-3 p-4 hover:bg-cream sm:flex-row sm:items-center sm:gap-4 sm:px-5',
-                    !r.crm && open?.id === r.t.purchase_id && 'bg-mist'
-                  )}
+                  className="relative flex flex-col gap-3 p-4 hover:bg-cream has-[a[aria-current=true]]:bg-mist sm:flex-row sm:items-center sm:gap-4 sm:px-5"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="m-0 text-[13px] font-semibold uppercase tracking-[0.04em] text-teal">{CALL_KIND_LABELS[t.kind]}</p>
-                    {/* The link covers the whole row; the buttons stay above it. */}
-                    <Link
-                      href={r.crm ? `/crm?open=${r.t.package_id}` : tasksHref(staffId, show, r.t.purchase_id)}
-                      scroll={false}
-                      className="font-semibold text-ink after:absolute after:inset-0"
-                    >
-                      {client}
-                    </Link>
+                    {/* The link covers the whole row; the buttons stay above it. A coordinator's call opens the
+                        purchase's panel here; a CRM call opens the package on the CRM page. */}
+                    {r.crm ? (
+                      <Link href={`/crm?open=${r.t.package_id}`} scroll={false} className="font-semibold text-ink after:absolute after:inset-0">
+                        {client}
+                      </Link>
+                    ) : (
+                      <PanelLink href={tasksHref(staffId, show, r.t.purchase_id)} id={r.t.purchase_id} label={client} className="font-semibold text-ink after:absolute after:inset-0">
+                        {client}
+                      </PanelLink>
+                    )}
                     {t.client_name && <span className="ml-2 font-mono text-[12px] text-ink-muted">{t.phone}</span>}
                     <p className="m-0 text-[14px] text-ink-soft">
                       {r.crm ? 'Package' : r.t.test_name} · {t.context}
@@ -145,7 +149,12 @@ export default async function TasksPage({
         </Card>
       )}
 
-      {open && <PurchasePanel purchase={open} closeHref={tasksHref(staffId, show)} now={now} canCancelBooking={superAdmin} canReschedule={superAdmin || profile.role === 'coordinator'} />}
+      {/* A row opens its panel in the browser: only that panel is read, the list stays as it is. */}
+      {!crm && (
+        <PanelHost serverId={openId} stamp={now.getTime()} load={loadPurchasePanelAction.bind(null, 'tasks')}>
+          {open && <PurchasePanel purchase={open} closeHref={tasksHref(staffId, show)} now={now} canCancelBooking={superAdmin} canReschedule={superAdmin || profile.role === 'coordinator'} />}
+        </PanelHost>
+      )}
     </AdminShell>
   );
 }

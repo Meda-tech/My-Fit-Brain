@@ -7,6 +7,9 @@ import { AdminShell } from '../../components/AdminShell';
 import { PageHeader } from '../../components/PageHeader';
 import { Card, cn } from '../../components/brand';
 import { PurchasePanel } from '../../components/purchases/PurchasePanel';
+import { PanelHost } from '../../components/panel/PanelHost';
+import { PanelLink } from '../../components/panel/PanelLink';
+import { loadPurchasePanelAction } from './panel-actions';
 import { PurchaseStatusPill } from '../../components/purchases/PurchasePills';
 import { formatAmount, formatDate, formatDateTime, formatTime } from '../../components/payments/format';
 import { JOURNEY_STAGE_LABELS, PURCHASE_TABS, PURCHASE_TAB_LABELS, defaultPurchaseTab, isPurchaseTab, type PurchaseTab } from '../../lib/purchases';
@@ -115,17 +118,20 @@ export default async function PurchasesPage({
   // Type "Package" (super admins only): the paid packages. Coordinators never see them here.
   const superAdmin = profile.role === 'super_admin';
   const packageTab = superAdmin && sp.tab === 'package';
-  // The tab counts are needed first only when a coordinator opens the page without a tab (their start tab depends
-  // on the Unpaid count); otherwise the counts and the list are read at the same time.
-  const countsFirst = !isPurchaseTab(sp.tab) && !packageTab && profile.role === 'coordinator' ? await purchaseTabCounts() : null;
-  const tab: PurchaseTab = isPurchaseTab(sp.tab) ? sp.tab : defaultPurchaseTab(profile.role, countsFirst?.unpaid ?? 0);
   const page = Math.max(1, Number.parseInt(sp.page ?? '1', 10) || 1);
-  const [counts, { rows, total }, open, packages] = await Promise.all([
-    countsFirst ?? purchaseTabCounts(),
-    packageTab ? Promise.resolve({ rows: [] as PurchaseRow[], total: 0 }) : listPurchases(tab, page),
-    sp.open && UUID.test(sp.open) ? getPurchase(sp.open) : Promise.resolve(null),
+  const openId = sp.open && UUID.test(sp.open) ? sp.open : null;
+  // Everything is read at the same time. A coordinator who opens the page without a tab starts on Unpaid when they
+  // have any, else on Paid: the counts and the Unpaid page are read together, and only when Unpaid is empty is the
+  // Paid page read after them.
+  const firstTab: PurchaseTab = isPurchaseTab(sp.tab) ? sp.tab : defaultPurchaseTab(profile.role, 1);
+  const [counts, first, open, packages] = await Promise.all([
+    purchaseTabCounts(),
+    packageTab ? Promise.resolve({ rows: [] as PurchaseRow[], total: 0 }) : listPurchases(firstTab, page),
+    openId ? getPurchase(openId) : Promise.resolve(null),
     superAdmin ? listPackagePurchases() : Promise.resolve([] as PackagePurchaseRow[]),
   ]);
+  const tab: PurchaseTab = isPurchaseTab(sp.tab) ? sp.tab : defaultPurchaseTab(profile.role, counts.unpaid);
+  const { rows, total } = tab === firstTab || packageTab ? first : await listPurchases(tab, page);
   const now = new Date();
   const pages = Math.max(1, Math.ceil(total / PURCHASE_PAGE_SIZE));
   const href = (params: { tab?: PurchaseTab; page?: number; open?: string }) => {
@@ -197,11 +203,7 @@ export default async function PurchasesPage({
             <ul className="divide-y divide-sand xl:hidden">
               {rows.map((r) => (
                 <li key={r.id}>
-                  <Link
-                    href={openHref(r.id)}
-                    scroll={false}
-                    className={cn('grid gap-1 p-4 hover:bg-cream sm:px-5', open?.id === r.id && 'bg-mist')}
-                  >
+                  <PanelLink href={openHref(r.id)} id={r.id} label={r.client_name ?? r.phone} className="grid gap-1 p-4 hover:bg-cream sm:px-5" activeClassName="bg-mist">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="m-0 font-semibold text-ink">{r.client_name ?? r.phone}</p>
@@ -224,7 +226,7 @@ export default async function PurchasesPage({
                         </span>
                       )}
                     </div>
-                  </Link>
+                  </PanelLink>
                 </li>
               ))}
             </ul>
@@ -255,12 +257,12 @@ export default async function PurchasesPage({
                 </thead>
                 <tbody className="divide-y divide-sand">
                   {rows.map((r) => (
-                    <tr key={r.id} className={cn('relative hover:bg-cream', open?.id === r.id && 'bg-mist')}>
+                    <tr key={r.id} className="relative hover:bg-cream has-[a[aria-current=true]]:bg-mist">
                       <td className={cn(TD, 'whitespace-nowrap')}>
                         {/* The link covers the whole row. */}
-                        <Link href={openHref(r.id)} scroll={false} className="after:absolute after:inset-0" aria-label={`Open ${r.client_name ?? r.phone}`}>
+                        <PanelLink href={openHref(r.id)} id={r.id} label={r.client_name ?? r.phone} className="after:absolute after:inset-0" aria-label={`Open ${r.client_name ?? r.phone}`}>
                           {formatDate(rowTime(r))}
-                        </Link>
+                        </PanelLink>
                         <span className="block text-[12px] text-ink-muted">{formatTime(rowTime(r))}</span>
                       </td>
                       <td className={TD}>
@@ -317,7 +319,10 @@ export default async function PurchasesPage({
         )}
       </Card>
 
-      {open && <PurchasePanel purchase={open} closeHref={href({ page })} now={now} canCancelBooking={profile.role === 'super_admin'} canReschedule={superAdmin || coordinator} />}
+      {/* A row opens its panel in the browser: only that panel is read, the list stays as it is. */}
+      <PanelHost serverId={openId} stamp={now.getTime()} load={loadPurchasePanelAction.bind(null, 'purchases')}>
+        {open && <PurchasePanel purchase={open} closeHref={href({ page })} now={now} canCancelBooking={superAdmin} canReschedule={superAdmin || coordinator} />}
+      </PanelHost>
     </AdminShell>
   );
 }

@@ -23,6 +23,10 @@ const READS = new Set([
   'packageBalanceAction',
   'packageReferenceUsedAction',
   'referenceUsedAction',
+  // The side panel of a row opened in the browser (PanelHost): reads one purchase, package or journey.
+  'loadPurchasePanelAction',
+  'loadCrmPanelAction',
+  'loadFollowPanelAction',
   // Settings: the switch itself (super admins only), the one save that works while read-only mode is on.
   'setReadOnlyAction',
 ]);

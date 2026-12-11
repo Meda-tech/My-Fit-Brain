@@ -8,6 +8,9 @@ import { PageHeader } from '../../components/PageHeader';
 import { Card, cn } from '../../components/brand';
 import { AutoRefresh } from '../../components/follow-ups/AutoRefresh';
 import { FollowDueBadge, FollowJourneyPanel } from '../../components/follow-ups/FollowJourneyPanel';
+import { UpcomingDetails } from '../../components/follow-ups/UpcomingDetails';
+import { PanelHost } from '../../components/panel/PanelHost';
+import { PanelLink } from '../../components/panel/PanelLink';
 import { dueLabel } from '../../lib/calls';
 import {
   FOLLOW_ROLE_LABELS,
@@ -29,6 +32,7 @@ import {
 } from '../../lib/follow-ups';
 import { canViewFollowUps, followUpJourney, listFollowUps } from '../../lib/services/follow-ups';
 import { syncCalls } from '../../lib/services/purchases';
+import { loadFollowPanelAction } from './panel-actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,11 +58,10 @@ export default async function FollowUpsPage({
   // The 30-minute rule for Payment calls runs after the page is sent (as on My tasks): a call that reaches its
   // 30 minutes shows on the next refresh, a minute later.
   after(syncCalls);
-  // The list, and the journey of the task that is open (only a task in this person's own list opens).
-  const [{ tasks, staff }, journey] = await Promise.all([
-    listFollowUps(),
-    sp.open && /^(call|presentation|session):[0-9a-f-]{36}$/i.test(sp.open) ? followUpJourney(sp.open) : Promise.resolve(null),
-  ]);
+  // The list, and the journey of the task that is open (only a task in this person's own list opens). A task is in
+  // the address only after a reload or the minute-by-minute refresh: a row opened on this page is loaded by PanelHost.
+  const openId = sp.open && /^(call|presentation|session):[0-9a-f-]{36}$/i.test(sp.open) ? sp.open : null;
+  const [{ tasks, staff }, journey] = await Promise.all([listFollowUps(), openId ? followUpJourney(openId) : Promise.resolve(null)]);
 
   const now = new Date();
   const everyone = followPeople(tasks, staff, now);
@@ -195,12 +198,12 @@ export default async function FollowUpsPage({
                   {late.length > 0 && (
                     <ul className="divide-y divide-sand">
                       {late.map((r) => (
-                        <TaskRow key={r.id} r={r} now={now} href={followUpsHref({ team, person: person?.key, open: r.id })} current={journey?.task.id === r.id} />
+                        <TaskRow key={r.id} r={r} now={now} href={followUpsHref({ team, person: person?.key, open: r.id })} />
                       ))}
                     </ul>
                   )}
                   {coming.length > 0 && (
-                    <details className={cn('group/up', late.length > 0 && 'border-t border-sand')} open={coming.some((r) => r.id === journey?.task.id) || undefined}>
+                    <UpcomingDetails className={cn('group/up', late.length > 0 && 'border-t border-sand')} startOpen={coming.some((r) => r.id === openId)}>
                       <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-3 text-[14px] font-semibold text-teal hover:bg-cream sm:px-5 [&::-webkit-details-marker]:hidden">
                         <ChevronRight size={18} strokeWidth={2} aria-hidden className="shrink-0 transition-transform group-open/up:rotate-90" />
                         Upcoming tasks ({coming.length})
@@ -210,10 +213,10 @@ export default async function FollowUpsPage({
                       </summary>
                       <ul className="divide-y divide-sand border-t border-sand">
                         {coming.map((r) => (
-                          <TaskRow key={r.id} r={r} now={now} href={followUpsHref({ team, person: person?.key, open: r.id })} current={journey?.task.id === r.id} />
+                          <TaskRow key={r.id} r={r} now={now} href={followUpsHref({ team, person: person?.key, open: r.id })} />
                         ))}
                       </ul>
-                    </details>
+                    </UpcomingDetails>
                   )}
                 </Card>
               ))}
@@ -226,7 +229,9 @@ export default async function FollowUpsPage({
         </div>
       </div>
 
-      {journey && <FollowJourneyPanel journey={journey} closeHref={followUpsHref({ team, person: person?.key })} now={now} />}
+      <PanelHost serverId={openId} stamp={now.getTime()} load={loadFollowPanelAction}>
+        {journey && <FollowJourneyPanel journey={journey} closeHref={followUpsHref({ team, person: person?.key })} now={now} />}
+      </PanelHost>
     </AdminShell>
   );
 }
@@ -360,15 +365,16 @@ function PersonRow({ p, maxLate, current, href }: { p: FollowPerson; maxLate: nu
 
 // One task: what it is, for which client (name and the last 4 digits of the number), what was done so far, and how
 // late it is (or when it is due). The whole row opens the client's journey; the arrow on the right says so.
-function TaskRow({ r, now, href, current }: { r: FollowRow; now: Date; href: string; current: boolean }) {
+function TaskRow({ r, now, href }: { r: FollowRow; now: Date; href: string }) {
   return (
     <li>
-      <Link
+      <PanelLink
         href={href}
-        scroll={false}
-        aria-current={current ? 'true' : undefined}
+        id={r.id}
+        label={followClientName(r)}
         aria-label={`${followKindLabel(r)}, ${followClientName(r)}. Open the journey`}
-        className={cn('group flex items-center gap-3 p-4 sm:gap-4 sm:px-5', current ? 'bg-mist' : 'hover:bg-cream')}
+        className="group flex items-center gap-3 p-4 hover:bg-cream sm:gap-4 sm:px-5"
+        activeClassName="bg-mist"
       >
         <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
           <div className="min-w-0 flex-1">
@@ -389,7 +395,7 @@ function TaskRow({ r, now, href, current }: { r: FollowRow; now: Date; href: str
           </div>
         </div>
         <ChevronRight size={20} strokeWidth={2} aria-hidden className="shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-teal" />
-      </Link>
+      </PanelLink>
     </li>
   );
 }

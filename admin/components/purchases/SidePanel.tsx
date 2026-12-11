@@ -1,15 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useContext, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
+import { PanelCloseContext } from '../panel/panel-context';
 
 // Right-side panel opened by the address (?open=…), so it can be reloaded or shared. Esc, the close
-// button or the backdrop closes it by going back to the list address.
-export function SidePanel({ title, closeHref, children }: { title: React.ReactNode; closeHref: string; children: React.ReactNode }) {
+// button or the backdrop closes it. Inside a PanelHost that changes only the address, in the browser (no trip to
+// the server); elsewhere it goes back to the list address (`closeHref`).
+export function SidePanel({ title, closeHref, children }: { title: React.ReactNode; closeHref?: string; children: React.ReactNode }) {
   const router = useRouter();
   const closeRef = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => router.replace(closeHref, { scroll: false }), [router, closeHref]);
+  const hostClose = useContext(PanelCloseContext);
+  const close = useCallback(() => {
+    if (hostClose) hostClose();
+    else if (closeHref) router.replace(closeHref, { scroll: false });
+    else router.back();
+  }, [hostClose, router, closeHref]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
