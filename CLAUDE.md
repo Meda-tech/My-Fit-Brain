@@ -1230,6 +1230,43 @@ existing migrations, `.env*` files.
     30 minutes shows on the next load; paid / completed / booked are instant through the triggers);
   - after a server action that calls `revalidatePath` for the current page, do not also call `router.refresh()`
     (it renders the whole page a second time). Keep `router.refresh()` only after `fetch` to an API route.
+- **Admin speed, step 1** (owner, 2026-12-11; admin app only, no SQL; branch `step-admin-speed`):
+  - **Side panels open in the browser** (`admin/components/panel/`). A row is a `PanelLink`: a click changes only the
+    address (`?open=<id>`, `history.pushState`), the page is not loaded again. The page wraps its panel in
+    `PanelHost`, which shows the panel's frame at once (the client's name, grey placeholders) and asks ONE read-only
+    server action for that panel (`app/<page>/panel-actions.tsx`: Purchases and My tasks, CRM, Team follow-ups).
+    Closing changes only the address: no trip to the server. The server still renders the panel when the address
+    already names one (a reload, a link from another page, and after every save, because `revalidatePath` renders
+    the page again) and passes it to `PanelHost` as `children` with `serverId` and `stamp`; it takes the loaded
+    panel's place without being rebuilt (the scroll position stays). A new list page with a side panel uses the
+    same three pieces; never a `<Link href="?open=…">` for a row of the same page.
+  - **A panel loader reads inside a server component, never in the action's own body.** React `cache()` (one staff
+    check, one read of the staff names per request) works only while React renders; in an action's body every
+    service asks again (measured: 18 database calls in 5 steps, against 8 in 2). So the action only checks the id's
+    shape and returns `<…PanelLoader id=… />`; that component does the role check and the reads, and renders
+    `PanelNote` ("could not be opened") for a row that is not this staff member's. Each loader is listed in
+    `READS` in `admin/test/read-only.test.ts`.
+  - **Every click shows at once** (`AdminShellClient`): a click on a link to another page marks the menu item, runs
+    a thin bar at the top of the content and swaps the content for placeholders with the page's title until the
+    page arrives (15 seconds at most); on phones the menu drawer closes at once. A tab or filter of the same page
+    shows only the bar. A filter that changes the page from code uses `useGo()` (`components/nav-signal.ts`), not
+    `router.push`. There are no `loading.tsx` files (the shell is part of every page, not a layout).
+  - **Shared lookups** (`admin/lib/services/lookups.ts`): `staffNames()` and `questionnaireNames()` are read once
+    per request and started with `preload()` next to the main read. The linked client's name and each try's
+    assessment status come inside the purchases / tasks query (`clients!purchases_client_id_fkey(full_name)`,
+    `payments(…, attempts(status))`; same values as the old separate reads, checked for super admin and
+    coordinator). `nameLookup()` reads only what a row did not bring (numbers not linked to a client).
+  - The read-only banner does not hold a page back: `AdminShell` passes the answer as a promise and the banner shows
+    when it arrives. Every save still checks the switch on the server (`readOnlyRefusal()`).
+  - Measured on staging with a production build: opening a side panel was 17–23 database calls in 4 steps with the
+    whole page loaded again, now 7–9 calls in 2–3 steps for the panel alone, its frame at once; closing was a full
+    reload, now no call; My tasks 15 → 11 calls (super admin), 9 → 7 (coordinator), 4 steps → 3.
+  - **Not done, needs the owner's yes** (it changes existing access rules; no data): 33 of the 75 rules call their
+    helper once per row (`is_super_admin()`, `get_current_staff_profile_id()`, `is_active_staff()`,
+    `can_view_payments()`) instead of once per query (`(select public.is_super_admin())`). Measured on staging inside
+    a rolled-back transaction: the Purchases list read 36 → 18 ms in the database (super admin), 22 → 15 ms
+    (coordinator); helper runs 7,380 → 335 over the same 20 reads.
+  - Also not done: Vercel Pro (cold starts) and Supabase Pro (owner, 2026-12-11: later, while the team is testing).
 
 ## Status
 
@@ -1321,4 +1358,7 @@ existing migrations, `.env*` files.
 - **Done: policy tick box, 2026-12-07** (branch `step-policy-consent`, fast-forwarded into `main` and pushed): the
   required Terms / Privacy (/ Refund) tick box at registration and on both payment screens, refund policy covering the
   package, privacy page without an under-18 refund line. Client app only; no SQL.
+- **Built, not merged: admin speed, step 1, 2026-12-11** (branch `step-admin-speed`): side panels open at once and
+  load only their own content, every click shows a loading state, fewer database trips per page. Admin app only;
+  **no SQL**. Tested on staging with the fake logins. See "Admin speed, step 1" in Working conventions.
 - Next: Task 07 — polish.
