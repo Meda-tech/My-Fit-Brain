@@ -89,7 +89,13 @@ token table).
 
 ## To paste later, in order
 
-Nothing waiting.
+1. `supabase/migrations/20261211000000_access_rules_once_per_query.sql` (admin speed, step 2: 33 existing access
+   rules ask their helper once per read, `(SELECT public.is_super_admin())`, instead of once per row; **changes
+   existing access rules, with the owner's yes of 2026-12-11**; who sees or changes what is the same; no data touched;
+   no rule, table or function added or dropped; it stops with nothing changed if a rule does not come back as
+   expected). Applied to staging on 2026-12-11. It needs no app change and can be pasted before or after the admin
+   app of step 1 goes live. Then paste `docs/tasks/49-access-rules-verify.sql`: 5 rows, all true, and the list
+   under them empty.
 
 (`20261205100000_package_plans.sql` went live on 2026-12-05, 2:32 pm IST: row 59 above.)
 

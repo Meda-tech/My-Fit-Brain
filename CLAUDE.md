@@ -1197,6 +1197,10 @@ so copy the master file there before using a new combination.
 - Gender, relationship status, staff roles and age limits come only from `lib/options.ts` in each app
   (stored values = English strings; labels via i18n).
 - Every new table gets RLS in the same migration.
+- **A rule asks its helper once per read** (since `20261211000000`): write `(SELECT public.is_super_admin())`,
+  `(SELECT public.get_current_staff_profile_id())`, `(SELECT auth.uid())`, never the bare call (the bare call runs
+  for every row). `docs/tasks/49-access-rules-verify.sql` row 1 fails for any rule written the old way: run it
+  after every migration that adds a rule.
 - Roles: `super_admin`, `coordinator`, `counsellor`, `crm` (since 20261124000000), `pc` (since 20261203100000).
   Counsellor-only data (answers, results) lives in tables clients and coordinators cannot read (`can_view_reports()`);
   a CRM or PC login reads none of it.
@@ -1261,12 +1265,25 @@ existing migrations, `.env*` files.
   - Measured on staging with a production build: opening a side panel was 17–23 database calls in 4 steps with the
     whole page loaded again, now 7–9 calls in 2–3 steps for the panel alone, its frame at once; closing was a full
     reload, now no call; My tasks 15 → 11 calls (super admin), 9 → 7 (coordinator), 4 steps → 3.
-  - **Not done, needs the owner's yes** (it changes existing access rules; no data): 33 of the 75 rules call their
-    helper once per row (`is_super_admin()`, `get_current_staff_profile_id()`, `is_active_staff()`,
-    `can_view_payments()`) instead of once per query (`(select public.is_super_admin())`). Measured on staging inside
-    a rolled-back transaction: the Purchases list read 36 → 18 ms in the database (super admin), 22 → 15 ms
-    (coordinator); helper runs 7,380 → 335 over the same 20 reads.
-  - Also not done: Vercel Pro (cold starts) and Supabase Pro (owner, 2026-12-11: later, while the team is testing).
+  - Not done: Vercel Pro (cold starts) and Supabase Pro (owner, 2026-12-11: later, while the team is testing).
+- **Admin speed, step 2: access rules ask once per read** (owner's yes, 2026-12-11; branch `step-access-rules-speed`;
+  SQL only, no app code). Migration `20261211000000_access_rules_once_per_query.sql`, checks
+  `docs/tasks/49-access-rules-verify.sql` (5 rows), behaviour test `supabase/staging/staging-test-access-rules.sql`
+  (rolled back).
+  - 33 of the 75 access rules called their helper once per row (`public.is_super_admin()`); they now call it once
+    per read (`(SELECT public.is_super_admin())`), as the newer rules (CRM, PC, counsellor access) already did.
+    Helpers: `is_super_admin`, `get_current_staff_profile_id`, `is_active_staff`, `can_view_payments`,
+    `can_view_reports`, `counsellor_login`, `crm_login`, `pc_login`, `auth.uid` (each: no arguments, one
+    answer, STABLE). **Who sees or changes what is the same; no data touched; no rule added or dropped.**
+  - The file retypes no rule: it takes each rule as the database holds it, rewrites only the helper calls, reads the
+    rule back and stops with nothing changed unless only those calls differ. Running it twice changes nothing.
+  - The behaviour test reads every table and view in public as every staging login (staff of every role, clients, a
+    signed-in stranger, a visitor not signed in), then writes the rules the old way inside the transaction and reads
+    again: the same rows for everyone (16 logins × 43 tables and views); the helpers ran 1,242 times against 33,591.
+  - Measured before (rolled-back trial): the Purchases list read 36 → 18 ms in the database (super admin), 22 → 15 ms
+    (coordinator). The gain grows with the number of rows.
+  - `staging-test-counsellor-clients.sql` has one row that says false on today's staging data ("c2 (no bookings)
+    sees no clients"): the second fake counsellor now has a client. Staging data, not the rules.
 
 ## Status
 
@@ -1361,4 +1378,9 @@ existing migrations, `.env*` files.
 - **Built, not merged: admin speed, step 1, 2026-12-11** (branch `step-admin-speed`): side panels open at once and
   load only their own content, every click shows a loading state, fewer database trips per page. Admin app only;
   **no SQL**. Tested on staging with the fake logins. See "Admin speed, step 1" in Working conventions.
+- **Built, on staging, not on production: access rules ask once per read, 2026-12-11** (branch
+  `step-access-rules-speed`, started from `step-admin-speed`; owner's yes for changing the 33 existing rules):
+  `20261211000000_access_rules_once_per_query.sql` applied to staging, check 49 all true (5/5), the behaviour test
+  all true. Waiting under "To paste later, in order" in `docs/deploy/production-log.md`. It does not depend on the
+  app code of step 1 and can go to production before or after it.
 - Next: Task 07 — polish.
