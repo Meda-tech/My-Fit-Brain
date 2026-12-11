@@ -1436,9 +1436,9 @@ existing migrations, `.env*` files.
   47, 48 too); run by Claude with the owner's permission for that go-live only, after a backup
   (`D:\Tech\Meda\backups\prod-2026-12-11-1209`). From then on the owner runs production SQL again. See "Admin
   speed" in Working conventions.
-- **Built, not merged: the Payments page in three lists, 2026-12-11** (branch `step-payments-page`, from `main`):
-  All · Assessment payments · Package payments, money cards for each, one Filters button with a side sheet, one
-  table, export of the list on screen. Admin app only; **no SQL**. Tested on staging with the fake logins.
-- **Built, not merged: side panels slide in and out, 2026-12-11** (branch `step-smooth-panels`, from
-  `step-payments-page`): admin app only; **no SQL**.
+- **Done: the Payments page in three lists, and side panels that slide in and out, 2026-12-11** (branches
+  `step-payments-page` + `step-smooth-panels`, fast-forwarded into `main` and pushed): All · Assessment payments ·
+  Package payments, money cards for each, one Filters button with a side sheet, one table, export of the list on
+  screen; the side panel of the other pages slides like the Payments sheet. Admin app only; **no SQL**. Tested on
+  staging with the fake logins.
 - Next: Task 07 — polish.
