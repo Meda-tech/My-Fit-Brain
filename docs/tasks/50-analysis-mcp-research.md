@@ -1,0 +1,265 @@
+# Task 50 — Read-only analysis connector (MCP): research
+
+Research only. Nothing is built, no SQL was written, nothing changed in the apps or the databases.
+Date: 2026-12-12. Branch: `step-analysis-mcp`.
+
+## 1. What the owner asked for
+
+- A connector (an "MCP server") for the My Fit Brain system that senior people in the company add to **their own
+  Claude** (web or desktop) and then ask questions in plain words: how many people came, how many are Not interested,
+  is Reetu making her calls on time, payments, CRM, sessions, the team.
+- **Read only.** Through the connector nobody can get any work done inside the system.
+- Easy to share: a person gets access **by logging in** (or another simple way).
+- Company people only. They may see the client's **name and the last 4 digits of the number**. No assessment
+  reports or anything like them.
+
+## 2. Short answer
+
+Yes. It fits the system well and needs no new paid service.
+
+- One new address in the admin app: `https://admin.myfitbrain.app/api/mcp`.
+- A senior opens Claude → Customize → Connectors → Add custom connector → pastes that address → Claude opens **our
+  own login page** → they sign in and press **Allow** → done. The same connector then works in Claude on the web,
+  the desktop app and the phone.
+- The connector offers **24 tools**, all read only (section 7).
+- The connector reads the database with **its own login that cannot write and cannot see** full phone numbers,
+  reports, answers or notes (section 5).
+
+## 3. What was checked
+
+| What | How |
+|---|---|
+| Our data | The real shape of the staging database (every table, allowed value, function and write rule), read with a `select`-only file |
+| Our code | How the screens already decide "stage now", "late", working hours, call names and labels (`admin/lib/purchases.ts`, `calls.ts`, `follow-ups.ts`, `journey.ts`, `sessions.ts`) |
+| Claude | Anthropic's connector documentation: plans, sign-in, limits, read-only tools |
+| ChatGPT | OpenAI's custom MCP documentation |
+| The MCP standard | The current specification (2026-07-28) and its sign-in rules |
+| Building blocks | The official TypeScript MCP library, Vercel's adapter, Supabase's own OAuth server, Better Auth, hosted sign-in services, and a read-only Postgres login through Supabase's pooler |
+
+Main sources:
+`claude.com/docs/connectors/building` (+ `/authentication`, `/testing`, `/troubleshooting`),
+`support.claude.com/en/articles/11175166`, `platform.claude.com/docs/en/api/ip-addresses`,
+`modelcontextprotocol.io/specification/2026-07-28`, `ts.sdk.modelcontextprotocol.io/v2`,
+`vercel.com/docs/mcp/deploy-mcp-servers-to-vercel`, `supabase.com/docs/guides/auth/oauth-server`,
+`supabase.com/docs/guides/database/connecting-to-postgres`, `developers.openai.com/api/docs/guides/custom-mcp-server`.
+
+## 4. How people connect
+
+### What Claude supports (confirmed)
+
+- **Every Claude plan** can add a custom connector (Free: one only). On a **Team / Enterprise** plan an Owner adds
+  it once for the company, then each member presses Connect and signs in.
+- **One setup for web, desktop and mobile.** The connector belongs to the Claude account. Nothing is installed on
+  anyone's computer. Claude's servers call our address (so the address must be public, HTTPS, port 443).
+- **Sign-in ways Claude accepts:** a login page of ours (OAuth), a personal access key pasted once, or no sign-in.
+- **Limits:** one answer up to about 150,000 characters; one tool call up to 240 seconds. Far more than we need.
+- **Read-only tools:** a tool marked read only can run without Claude asking for confirmation each time; on a Team
+  plan the Owner can set "read-only tools: always allow".
+- **ChatGPT:** custom connectors are confirmed only for **Business and Enterprise** workspaces, web only. Same kind of
+  sign-in. Build for Claude first; ChatGPT is a small addition later (one more allowed app).
+
+### Recommended: sign in with the admin portal login
+
+1. Claude calls our address with no pass → we answer "sign in needed" and say where.
+2. Claude opens `admin.myfitbrain.app` in the person's browser. They sign in with their admin email and password
+   (the login we already have) and see one screen: **"Allow Claude to read My Fit Brain analysis data? Read only."**
+   → Allow.
+3. We hand Claude a pass that works **only at the connector's address**. Claude renews it by itself; the person
+   stays connected.
+4. On every question we check again that the person is still active and still allowed. **Make inactive in Admin →
+   Team = access gone at once.**
+
+Who may sign in (to decide, section 10): super admins, plus a new **read-only role** for seniors who should not work
+in the admin portal (shown as "Analyst"; they see one page with the connector's address and how to add it).
+
+### Simpler alternative: a personal access key
+
+A super admin creates a key for a named person in Settings; the person pastes address + key into Claude once.
+No password to remember. Weaker: the key is a secret that travels by message, and on a Claude Team plan one key is
+shared by everyone in the company (we no longer know who asked). Fine as a first test, not as the final way.
+
+### Why not Supabase's own "OAuth server" (checked and rejected)
+
+- **Any** user of the project can complete it, also a client who logs in with phone OTP, unless we refuse them
+  ourselves.
+- The pass it gives is a **normal staff sign-in token**. For a super admin that token can change client records and
+  staff accounts and read reports (checked against our access rules). Claude would hold that token.
+- Its Allow screen must live under the project's one "Site URL" (ours is the client app), it is in beta, and its
+  pass is not tied to the connector's address as the MCP standard asks.
+
+So: **our own small sign-in step inside the admin app**, with passes that are useless anywhere else. The official MCP
+library no longer ships a sign-in server, so this part is ours: four small addresses (who may sign in, authorize,
+token, and the "where to sign in" notes), a closed list of allowed apps (Claude's published app ID and its one return
+address `https://claude.ai/api/mcp/auth_callback`), PKCE, renewing passes that rotate. No open registration.
+
+## 5. Read only: the locks
+
+| # | Lock | What it stops |
+|---|---|---|
+| 1 | **No tool that changes anything.** 24 tools, all "read"; each is marked read only for Claude | The AI has nothing to press |
+| 2 | **Fixed questions, no free SQL.** Each tool is a tested read with typed inputs | Guessing at tables, clever inputs |
+| 3 | **Its own database login** (`mcp_reader`) with rights on **one new schema of report views** and nothing else: no write right anywhere, no right on any real table | Even a bug in our code cannot write, and cannot reach a full phone number, a report, an answer or a note: the login simply cannot see them |
+| 4 | **Every read runs inside a read-only transaction with a time limit** | A slow or wrong read hurting the live system |
+| 5 | **Passes work only at the connector's address**, are stored only as fingerprints, and are checked against the person's status on every call | A leaked pass being used on the admin portal or the database |
+| 6 | **Usage log:** who asked which tool, when, how many rows | Knowing afterwards who looked at what |
+
+Honest note on lock 3: a Postgres login can switch off its own "read-only" default, so that setting is only a guard
+rail. The real lock is that the login is **granted nothing to write to**. This is also why there is **no free-SQL
+tool**: some old database functions are open to every login, and only fixed reads keep them out of reach.
+
+The connector does write three small things of its own, never business data: sign-in codes, passes, the usage log.
+
+## 6. What is shown and what is never shown
+
+| Shown | Never shown |
+|---|---|
+| Client **name** and **"mobile ending 4521"** (a number never registered: "Number ending 4521") | The full phone number, email |
+| Assessment name and code, dates, amounts, payment status and method | Assessment answers, scores, reports, the PDF, counsellor's conclusion |
+| Journey steps and times: tried, paid, logged in, started, completed, booked, presentation done, package, sessions | Client details (typed answers), **session notes** |
+| Calls: kind, owner, due, each attempt (who, when, choice, fixed reason, follow-up) | **Call notes** and other text typed by staff (to decide, section 10) |
+| Staff names and roles | Staff emails, passwords |
+| Package, plan, instalments, sessions (number, counsellor, slot, done) | Payment proof links, Razorpay IDs, reference IDs |
+| Counts by city / state / gender / age band (to decide, section 10) | Safety alerts (to decide, section 10) |
+
+Where the data goes: each answer travels through Anthropic's servers and stays in that person's Claude chat history.
+So (a) the public Privacy page should name it, like Gemini is named today, and (b) seniors should use a company
+Claude plan, or check the privacy setting on a personal one (section 10).
+
+## 7. The tools (24)
+
+Common to all: dates are India dates, `from` / `to` inclusive (default: the last 30 days); money in rupees; times in
+India time, 12-hour; a person is named in plain words ("Reetu") and matched to the team list; lists come 50 at a time
+(up to 200) with a "next" marker; every tool is marked read only and has a plain title.
+
+### A. Start here
+
+| Tool | Answers | Reads |
+|---|---|---|
+| `get_guide` | What the words mean (purchase, try, stage, open, before the system, late, working hours), which tool answers which question, what is not available, the go-live date | fixed text |
+| `list_staff` | Who is in the team: name, role, active, how many clients / packages they have, open and late tasks now | profiles, client_coordinators, client_crms, client_counsellors, calls |
+
+### B. The whole business
+
+| Tool | Answers | Reads |
+|---|---|---|
+| `get_overview` | The headline numbers for a period, next to the period before: tries, paid purchases, money received (assessment / package, Razorpay / manual), assessments completed, presentations done, packages started, sessions done, Not interested, refunds needed, late tasks now | purchases, payments, package_payments, attempts, presentation_bookings, package_sessions, calls |
+| `get_funnel` | "How many came and how far did they get": of the people who tried (or paid) in a period, how many reached each step — paid → logged in → started → completed → presentation booked → presentation done → first package payment → package started → fully paid — with % and the usual time between steps; split by assessment, coordinator, month or source | purchases, purchase_payments, payments, attempts, presentation_bookings, package_payments |
+| `get_trend` | One number over time (per day, week or month): tries, paid purchases, money, registrations, assessments started / completed, presentations booked / done, packages started, sessions booked / done, calls made, Not interested; optional split | as above |
+
+### C. Clients and purchases
+
+| Tool | Answers | Reads |
+|---|---|---|
+| `find_clients` | Find a client by name or last 4 digits; or list clients of a coordinator / CRM / counsellor, by registration date or place | clients, client_coordinators, client_crms, client_counsellors |
+| `get_client_timeline` | One client's whole story in time order: tries, payments, assessment started / completed, every call and call attempt, presentation, package payments, sessions | purchases, payments, attempts (times only), calls, call_logs, presentation_bookings, package_payments, package_sessions |
+| `list_purchases` | Purchases and unpaid tries, filtered by status (unpaid try · paid · refunded · cancelled · not interested · before the system), stage now, assessment status, coordinator, assessment, dates, open / finished | purchases, purchase_stages, payment_attempts, attempts, presentation_bookings |
+| `summarise_purchases` | "How many are at each stage right now": counts and amounts grouped by status, stage now, assessment, coordinator, source, month | same |
+| `list_not_interested` | Everyone marked Not interested: at which call (Payment, Assessment, Booking, Package, Pending payment), the reason (Too costly · Not now · Wrong number · Other), who marked it, when, how many calls were made first; totals by reason, by call and by person | purchases.closed_reason, calls.outcome, call_logs |
+| `summarise_clients` | Who our clients are, as counts only: by city, state, gender, age band, month of registration; under-18 stops as a count | clients, age_stops |
+
+### D. The team
+
+| Tool | Answers | Reads |
+|---|---|---|
+| `list_calls` | Calls, filtered by kind, team, owner, open / closed, result, due date, late now, client; each with its number of attempts and the last one | calls, call_logs, purchases |
+| `list_call_attempts` | Every "Mark as call done": who, when, choice, reason, follow-up set, whether it was on time and how late | call_logs, calls |
+| `get_call_report` | **"Is Reetu calling on time?"** Per person for a period (and per day if asked): calls given, calls that fell due, calls with at least one attempt, attempts made (talked · not picked · not interested), % on time, usual and worst delay in working time, follow-ups kept, calls the client closed by doing the step, late right now | calls, call_logs, purchases, purchase_stages |
+| `get_open_tasks` | What is open and late right now, by person: the same list as Team follow-ups (calls of coordinators and CRM; presentations and sessions not marked done) | calls, presentation_bookings, package_sessions |
+| `get_team_scorecard` | One card per coordinator, CRM or counsellor for a period. Coordinator: clients, tries → paid, paid → completed, completed → booked, presentation → package, money collected, manual payments recorded, Not interested. CRM: packages, sessions done against expected, money collected after the handover, packages waiting for money or a booking. Counsellor: presentations and sessions (booked, done, marked late, cancelled, rescheduled), presentations that became packages | all of the above |
+
+### E. Money
+
+| Tool | Answers | Reads |
+|---|---|---|
+| `list_payments` | The Payments page as a list: All / Assessment / Package, with status, method (Razorpay · Manual · UPI · Bank transfer · Other), dates, who recorded it, accounts check | payments, package_payments (each read on its own, joined in the app, as on the Payments page) |
+| `summarise_payments` | Money received by day / week / month, kind, method, assessment, and who collected it; also tries not paid, failed, share of tries that paid, refunds needed and refunded | same |
+| `list_pending_money` | Money still to come or to sort out: packages with a balance (paid so far, remaining, the next instalment and for which session), part payments below the start amount, refunds needed, manual payments whose accounts check is pending | package_payments, package_plans, packages, purchases, purchase_payments |
+
+### F. Presentations, packages, sessions
+
+| Tool | Answers | Reads |
+|---|---|---|
+| `list_presentations` | Report presentations: slot, counsellor, client, booked by, status (booked · done · cancelled · not marked done), reschedules, marked by admin | presentation_bookings, presentation_booking_moves |
+| `list_packages` | Packages: client, CRM, started, plan (standard / custom), paid and remaining, sessions done, next session, next instalment, the open call | purchases (package), package_payments, package_plans, package_sessions, calls |
+| `list_sessions` | Sessions: number, counsellor, slot, booked by, done at, reschedules; by counsellor, CRM, client, dates, status | package_sessions, package_session_moves |
+| `summarise_sessions` | Sessions by counsellor, week, month or session number; how many packages reached each session (drop-off); days between sessions; booked but not marked done | same |
+| `get_counsellor_availability` | Per counsellor and day: slots free, booked and off, and how full the days are | counsellor_slots() |
+
+### Later, if wanted
+
+- Ready-made questions ("Daily team check", "Weekly review", "Monthly money report") that appear in Claude as one tap.
+- ChatGPT (Business / Enterprise workspaces).
+
+## 8. The meanings the tools will use (same as the screens)
+
+- **Came / tried** = a row started on the pay page or by a manual payment; **paid** = money received and not refunded.
+- **Stage now** = exactly what Purchases shows (`currentStage`, `stageText`): Payment · Assessment not started /
+  started · Presentation booking · Report presentation · Package call · Package started – with CRM · All done ·
+  Before the system.
+- **Not interested** = an unpaid try closed that way on the Payment call, or an Assessment / Booking / Package /
+  Pending payment call closed that way.
+- **Calls given** to a person in a period = calls of their clients that started showing in it; **fell due** = their
+  due time is in it.
+- **An attempt is on time** when it was made at or before the due time in force then: the call's first due time, or
+  the follow-up time set at the attempt before, or 2 working hours after a reopen. **A call is handled on time** when
+  its first attempt was on time or the client did the step before it fell due.
+- **Late now** = open and past its due time (as My tasks and Team follow-ups). **How late** is counted in working
+  time, Mon–Sat 9:00 am–6:00 pm (`workingMinutesBetween`).
+- **Received** = paid and not refunded, in both kinds, as on the Payments page.
+
+## 9. Building blocks
+
+| Piece | Choice | Why |
+|---|---|---|
+| Where it lives | A route in the admin app, `admin/app/api/mcp/route.ts` | Same deploy, same region as the database (Mumbai), reuses the tested rules and labels in `admin/lib`. `/api/*` already skips the login redirect |
+| MCP library | `@modelcontextprotocol/server` 2.x (official; current standard 2026-07-28, also serves older Claude connections) + `zod` 4 | Stateless: nothing to keep between requests, no Redis. Optional helper: Vercel's `mcp-handler` 2.x |
+| Sign-in | Our own small step in the admin app (section 4) | Passes that work nowhere else; uses the staff login we have |
+| Database read | A new login role through Supabase's pooler (`postgres` driver, transaction mode, no prepared statements) | The lock in section 5. Fallback if the pooler gives trouble: read-only database functions called the way the app calls them today |
+| Screens | "Allow" screen; Admin → Settings → **Analysis access** (who is connected, last used, Disconnect); the new role in Admin → Team | Plain, one main button |
+| Testing | MCP Inspector against local dev on staging data; then real Claude through a public test address (there is no "staging" inside Claude) | |
+
+SQL (additive only, staging first, owner pastes on production):
+
+- a new schema `analysis` with the report views (masked: name + last 4 digits) and a few read-only functions;
+- the login role `mcp_reader` with rights on that schema only (its password is set by the owner by hand, never in a file);
+- three small tables of the connector itself: sign-in codes, passes, usage log (with access rules);
+- if the new role is chosen: a wider allowed-values list for `profiles.role` (standing permission) and "not this
+  role" rules next to the existing ones, exactly as was done for the PC role.
+
+New settings (admin, server only): the read-only login's connection string.
+
+Files on the "do not touch" list: none need changing. The login page gets one small change (return to the Allow
+screen after signing in); `lib/auth.ts`, the Supabase helpers and existing rules stay as they are.
+
+## 10. Decisions for the owner
+
+1. **Sign-in:** the admin login with an Allow screen (recommended), or personal access keys.
+2. **Who:** super admins, plus a new read-only role for seniors (recommended), and the first names.
+3. **Beyond name + last 4 digits:** may the tools give counts by city / state / gender / age band? (Recommended: yes,
+   as counts only; relationship status left out.)
+4. **Text typed by staff** (call notes; reasons for a cancelled or rescheduled presentation or a custom plan):
+   recommended **no** at first, only the fixed choices.
+5. **Safety alerts:** recommended left out completely.
+6. **Privacy:** add Anthropic (Claude) to the public Privacy page's service providers; and which Claude plan the
+   seniors use (a company Team plan is the cleanest: the Owner adds the connector once and removes a person in one place).
+7. **ChatGPT:** later, or never.
+
+## 11. Things found that the owner should know
+
+- **Who owned a call in the past is not kept.** After "Move clients", old calls show under the new coordinator.
+  "Calls given to Reetu" therefore means her clients today; "calls made by Reetu" is exact, because every attempt
+  keeps who made it.
+- **Calls exist only since go-live (21 Nov 2026).** Older purchases are "Before the system" and have no call history.
+- **A call's first due time is kept for Assessment, Booking and Package calls** (in the journey). For Payment and CRM
+  calls it follows from the rule (start + 2 working hours; Reminder at its fixed time). The build checks this against
+  real rows; if one kind cannot be worked out safely, one small added column will keep it from then on.
+- Not confirmed by Claude's documentation: a limit on the number of tools (24 is ordinary), and how Claude shows
+  structured answers (we return plain text that always works).
+
+## 12. Proposed steps (each on staging, each stops for the owner)
+
+1. SQL: the `analysis` schema, the read-only login, the connector's three tables; checks and a behaviour test.
+2. The server and the first tools (guide, staff, overview, call report, open tasks, purchases), tested with the Inspector.
+3. Sign-in: the Allow screen, passes, Analysis access in Settings, the new role in Team.
+4. The remaining tools, tests, usage log.
+5. Real Claude against staging data; the owner tests; then production SQL, the new setting, and the seniors connect.
