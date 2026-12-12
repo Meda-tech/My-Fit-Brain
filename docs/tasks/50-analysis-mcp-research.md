@@ -230,7 +230,8 @@ SQL (additive only, staging first, owner pastes on production):
 - if the new role is chosen: a wider allowed-values list for `profiles.role` (standing permission) and "not this
   role" rules next to the existing ones, exactly as was done for the PC role.
 
-New settings (admin, server only): the read-only login's connection string.
+New settings (admin, server only): the read-only login's connection string (`ANALYSIS_DB_URL`); until the sign-in of
+step 3 exists, a developer key that works under `next dev` only (`ANALYSIS_DEV_TOKEN`).
 
 Files on the "do not touch" list: none need changing. The login page gets one small change (return to the Allow
 screen after signing in); `lib/auth.ts`, the Supabase helpers and existing rules stay as they are.
@@ -264,7 +265,8 @@ screen after signing in); `lib/auth.ts`, the Supabase helpers and existing rules
 
 1. SQL: the `analysis` schema and the read-only login; checks and a behaviour test. **Done on staging, 2026-12-12**
    (see "Step 1: what was built" below).
-2. The server and the first tools (guide, staff, overview, call report, open tasks, purchases), tested with the Inspector.
+2. The server and the first tools (guide, staff, overview, call report, open tasks, purchases). **Done on staging,
+   2026-12-12** (see "Step 2: what was built" below).
 3. Sign-in: the Allow screen, passes (with the connector's three tables), Analysis access in Settings and per person
    in Team, the new role in Team.
 4. The remaining tools, tests, usage log.
@@ -340,3 +342,90 @@ open it.
 **Limits to tell the seniors.** Who owned a call in the past is not kept (after Move clients, old calls show under
 the new coordinator; who MADE each call attempt is exact). Calls exist only since go-live. `clients` carries city,
 state, gender and age band per client so the tools can count by them; the tools give them as counts only.
+
+## 14. Step 2: what was built (staging, 2026-12-12)
+
+The connector's server inside the admin app and its first six tools, tried on staging data. **No SQL file in this
+step.** The only database action: the staging login `mcp_reader` got a password (staging only, set by
+`supabase/staging-mcp-login.ps1`, which also writes the two settings into `admin/.env.development.local`).
+
+**Where things are** (admin app):
+
+| File | What it is |
+|---|---|
+| `app/api/mcp/route.ts` | The one address a chat app talks to (`POST /api/mcp`). Decides who may ask FIRST, then hands the question to the server. Nothing is kept between two questions |
+| `lib/analysis/auth.ts` | Who may ask. Step 2: a developer key, and only under `next dev`. **A production build refuses every request**, whatever key it carries, until the sign-in of step 3 |
+| `lib/analysis/db.ts` | The connector's own way into the database: the login `mcp_reader` through the pooler, every question in one read-only transaction. It refuses any other login in the setting. It never uses the apps' Supabase keys |
+| `lib/analysis/server.ts` | Registers every tool the same way: marked read only, with a title; a failure tells the chat nothing about the inside |
+| `lib/analysis/guide.ts` | What the connector tells an AI about itself (read only, name + last 4 digits, India time) and the guide's text |
+| `lib/analysis/dates.ts`, `format.ts` | Periods in India time; the screens' own words for stages, calls and roles; small tables |
+| `lib/analysis/tools/*.ts` | One file per tool: its inputs, its fixed queries, and a pure function that turns rows into the answer |
+| `scripts/analysis-ask.mjs` | Ask a tool from the command line (developers; staging data through `next dev`) |
+
+Libraries added to the admin app: `@modelcontextprotocol/server` 2.5 (the official MCP library; it serves both the
+current standard, 2026-07-28, and the older one), `postgres` 4.3 (the database driver), `zod` 4; for the tests only,
+`@modelcontextprotocol/client` 2.5.
+
+**The six tools** (all read only; answers are a few lines and small tables; a client is "Name (mobile ending 4521)"):
+
+| Tool | Answers | Inputs |
+|---|---|---|
+| `get_guide` | What the connector shows and never shows, the tools, the periods, what the stages and call words mean, today's date in India | none |
+| `get_overview` | For a period: people who came, registered, tries, payments received (assessment, package, total), assessments completed, presentations booked / done, packages started, sessions done, Not interested, under-18 stops, calls made and how many on time. Right now: purchases by stage, Not interested (and at which call), open and late tasks by team | period or dates |
+| `get_call_report` | "Is Reetu calling on time?" Per person: new calls given, calls that became due, called on time / called late / never called / not called yet and overdue / the client did the step first, and the on-time share; then the calls each person really made (talked, not picked, not interested, made on time). With a staff member named: the list of their calls | period or dates, staff, team, kind, list_calls |
+| `get_open_tasks` | Open and late tasks right now per person (open, late, longest late) and the list, most late first, late counted in working time: the same list as Team follow-ups | team, staff, show (late / all), limit |
+| `list_purchases` | Purchases and unpaid tries, newest first: client, assessment (as its code), paid or not, where it stands today, tries, coordinator; totals for everything that matches | period or dates, status, stage, coordinator, assessment, not_interested, limit |
+| `list_staff` | The team: role, active, clients today (coordinators and CRM), open and late tasks now | role, include_inactive |
+
+Common to all: periods `today · yesterday · this_week · last_week · last_7_days · last_30_days · this_month ·
+last_month · all_time`, or own dates `from` / `to` (YYYY-MM-DD, India dates, both included; own dates win; 366 days
+at most); a staff member is named in plain words and matched to the team (an unknown or unclear name gets an answer
+that lists the team); a wrong input is explained in plain words; lists are 50 rows (up to 200) and say when they
+were cut.
+
+**How the three call counts are dated** (said under every call report): *given* = the day the call came into the
+person's list; *became due* = the day of its FIRST due time, by what happened by then; *made* = the day of each
+"Mark as call done", under the person who made it. On time = called on time ÷ (called on time + called late + never
+called + not called yet and overdue); "the client did the step first" needs no call and is left out of that share.
+Calls closed by a rule that were never due (before go-live, not needed) are left out everywhere.
+
+**Read only: the locks now in place** (each one is tested in `admin/test/analysis-connector.test.ts`):
+
+1. No tool changes anything; no tool's name sounds like a change; every tool is marked read only.
+2. Every query is written by us. A test reads the connector's code and fails when a query is not one `SELECT` on
+   the 17 report views, names another schema, calls a function outside a short list, is built from text
+   (`sql.unsafe`, `sql(...)`), or carries anything but a plain value in a `${…}`.
+3. The database login can only read those views (step 1), and every question runs in a read-only transaction.
+4. The connector accepts no database address but the read-only login's.
+5. Nobody gets in without the key; a production build lets nobody in at all (step 2).
+6. A failure answers "could not be read just now"; table names, queries and addresses stay in the server log.
+
+**Tested.** `admin/test/analysis.test.ts` (22: periods in India time, staff by name, the screens' words, each tool's
+answer from sample rows, with the on-time arithmetic and working-time lateness) and
+`admin/test/analysis-connector.test.ts` (31: the key, a real MCP client talking to the route in both protocol
+versions, the locks above). By hand on staging through `next dev`: every tool, with the same numbers as step 1's
+checks (26 people, 18 registered, 56 assessment payments ₹1,96,000, 22 package payments ₹2,87,600, 59 purchase rows
+in the same stages, 23 open tasks).
+
+**How to try it** (a developer's computer, staging data):
+
+1. Once: `powershell -File supabase/staging-mcp-login.ps1` (sets the staging login's password and the two settings).
+2. `npm run dev:admin` (port 3001).
+3. `node admin/scripts/analysis-ask.mjs` lists the tools; then for example
+   `node admin/scripts/analysis-ask.mjs get_overview period=this_month`,
+   `node admin/scripts/analysis-ask.mjs get_call_report "staff=Test Coordinator" period=all_time`,
+   `node admin/scripts/analysis-ask.mjs get_open_tasks`,
+   `node admin/scripts/analysis-ask.mjs list_purchases period=all_time status=not_paid`.
+   The MCP Inspector works too: address `http://localhost:3001/api/mcp`, header `Authorization: Bearer <the key>`.
+
+**Decided while building, to confirm with the owner.** Next to a client's name the assessment is shown as its code
+(IA / MA), not its full name, in the spirit of the discretion rule; counts by assessment stay possible.
+
+**Left for the later steps.**
+
+- Step 3: the real sign-in (this step's developer key goes away), and telling the tools who is asking.
+- Step 4: the other 18 tools; `get_overview` next to the period before; `get_call_report` per day and with the usual
+  and worst delay; a "next" marker for long lists; clients per counsellor in `list_staff` (needs one small added
+  view: who a counsellor's clients are is not in the views yet); the usage log.
+- Step 5: on Vercel, `ANALYSIS_DB_URL` for production's `mcp_reader` (password set by the owner by hand); never
+  `ANALYSIS_DEV_TOKEN`.

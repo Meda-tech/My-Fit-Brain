@@ -42,6 +42,16 @@ powershell -File supabase/staging-migrate.ps1 -Run docs/tasks/18-offline-payment
 
 The script reads only `STAGING_DB_URL` and refuses to run if it does not point to `ndlqjmcpmkkulpinwbxe`.
 
+For the analysis connector (read-only MCP) on a developer's computer:
+
+```powershell
+powershell -File supabase/staging-mcp-login.ps1          # staging only: a new password for the read-only login mcp_reader
+```
+
+It writes `ANALYSIS_DB_URL` and `ANALYSIS_DEV_TOKEN` into `admin/.env.development.local` (git-ignored, read by
+`next dev` only), prints nothing secret, and tries the login. Run it again for a new password; restart
+`npm run dev:admin` afterwards. Then `node admin/scripts/analysis-ask.mjs` asks the connector.
+
 ## Fake test data
 
 | Login | How |

@@ -75,6 +75,7 @@ MyFitBrain/
    ├─ baseline/               schema-only export of production (no data), the starting point of staging
    ├─ go-live/                one-time go-live steps to paste on production (not migrations; staging never runs them)
    ├─ staging-migrate.ps1     applies new migrations / runs one SQL file on STAGING only
+   ├─ staging-mcp-login.ps1   STAGING only: gives the analysis connector's read-only login a password (local dev)
    ├─ prod-readonly.ps1       OWNER ONLY: read-only production backup and check runs
    ├─ seed-staging.sql        fake staging data (staff logins, questionnaires, clients, purchases)
    └─ .env.db                 PROD_DB_URL, STAGING_DB_URL, STAGING_STAFF_PASSWORD — git-ignored, never print
@@ -998,9 +999,51 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
 - **Never give the connector a tool that runs SQL written by the AI.** It runs only our fixed queries. Supabase
   leaves a few things open to every database login (`pg_net` web calls and its tables, a few old functions such as
   `link_client_phone`), which cannot be closed for one login only.
-- Next: step 2 (the server in the admin app, `/api/mcp`, first tools), step 3 (sign-in with an Allow screen,
-  **Analysis access** per person in Team, a read-only Analyst role, the connector's own three tables), step 4
-  (remaining tools, usage log), step 5 (real Claude on staging, then production). Each waits for the owner.
+- Next: step 3 (sign-in with an Allow screen, **Analysis access** per person in Team, a read-only Analyst role, the
+  connector's own three tables), step 4 (remaining tools, usage log), step 5 (real Claude on staging, then
+  production). Each waits for the owner.
+
+### Analysis connector, step 2: the server and the first six tools (owner, 2026-12-12; staging / local only)
+
+- What was built: `docs/tasks/50-analysis-mcp-research.md` section 14. Admin app only; **no SQL file**. The only
+  database action: the STAGING login `mcp_reader` got a password (`supabase/staging-mcp-login.ps1`, staging only;
+  it also writes the two settings below into `admin/.env.development.local`; rerun it for a new password).
+- **Address**: `POST /api/mcp` (`admin/app/api/mcp/route.ts`), the MCP protocol with `@modelcontextprotocol/server`
+  2.x (`createMcpHandler`; a fresh server per request, nothing kept between two questions; serves the 2026-07-28
+  standard and the older one). Who may ask is decided FIRST (`lib/analysis/auth.ts`), before the protocol or the
+  database is touched.
+- **Step 2 has no sign-in**: only a developer key (`ANALYSIS_DEV_TOKEN`, 40+ characters) and only under `next dev`.
+  **A production build refuses every request** (`devKeyAllowed()`), so nothing is open on Vercel. Step 3 replaces
+  the key with the real sign-in. Never set `ANALYSIS_DEV_TOKEN` on Vercel.
+- **Database**: `lib/analysis/db.ts` connects with the `postgres` driver as `mcp_reader` through the shared pooler,
+  port 6543 (`ANALYSIS_DB_URL`; `prepare: false`), every question in ONE read-only transaction (`read()`). It refuses
+  any address that does not sign in as `mcp_reader` (`isReaderAddress()`) and never uses the apps' Supabase keys or
+  `lib/supabase/*`. Counts are cast `::int`, money sums `::float8` in the query (the driver gives big numbers as text).
+- **Tools** (`lib/analysis/tools/`, one file each, listed in `tools/index.ts`): `get_guide`, `get_overview`,
+  `get_call_report`, `get_open_tasks`, `list_purchases`, `list_staff`. A tool = plain inputs (zod, every input
+  described) + its fixed queries + a PURE function that turns rows into the answer (`render…`, tested with sample
+  rows). Answers are words and small Markdown tables, in India time and rupees; a client is
+  `clientLabel()` = "Name (mobile ending 4521)"; next to a client an assessment is its CODE (IA / MA), not its name.
+  Shared inputs in `tools/inputs.ts`: `period` or `from` / `to` (`lib/analysis/dates.ts`), a staff member by name
+  (`matchStaff()`), `limit` (50, up to 200). A wrong input throws `AskAgain` (its message goes to the person); any
+  other failure answers "could not be read just now" and logs the reason on the server only (`server.ts`).
+- **Every tool is registered in one place** (`buildServer()` in `lib/analysis/server.ts`) with the same read-only
+  marks and a title. A new tool: its own file, added to the list in `tools/index.ts`; name `get_…` / `list_…` /
+  `find_…` / `compare_…`, never a word that sounds like a change.
+- **The words are the screens' own**: stages from `JOURNEY_STAGE_LABELS` / `PACKAGE_STARTED_LABEL`, call names from
+  `CALL_KIND_LABELS`, choices from `CALL_CHOICE_LABELS`, roles from `ROLE_LABELS`, lateness from
+  `lateMinutes()` / `lateText()` of `lib/follow-ups.ts` (working time), rupees from `rupees()`. Never retype them.
+- **Call report, three counts with their own dates**: given = `shows_at` in the period; became due = `first_due_at`
+  in the period, by `response`; made = attempts in the period under `made_by`. On time = called on time ÷ (on time
+  + late + never called + overdue); `closed_before_due` needs no call; `no_call_due` is left out everywhere.
+- **Tests**: `admin/test/analysis.test.ts` (dates, words, answers) and `admin/test/analysis-connector.test.ts` (the
+  key; a real MCP client (`@modelcontextprotocol/client`, dev dependency) against the route in both protocol
+  versions; and the locks: it reads the connector's code and fails when a query is not one `SELECT` on the 17
+  views, names another schema, calls a function outside a short list, is built from text (`sql.unsafe`, `sql(…)`),
+  or holds more than a plain value in a `${…}`). A new view or function a tool reads must be added to that test's
+  lists.
+- **Try it** (staging data): `npm run dev:admin`, then `node admin/scripts/analysis-ask.mjs` (lists the tools) or
+  `node admin/scripts/analysis-ask.mjs get_call_report "staff=Test Coordinator" period=all_time`.
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
@@ -1481,9 +1524,11 @@ existing migrations, `.env*` files.
   screen; the side panel of the other pages slides like the Payments sheet. Admin app only; **no SQL**. Tested on
   staging with the fake logins.
 - **In progress: the read-only analysis connector (MCP)** (branches `step-analysis-mcp` (research) →
-  `step-analysis-views` (step 1); not merged, not pushed). Research
+  `step-analysis-views` (step 1) → `step-analysis-server` (step 2); not merged, not pushed). Research
   (`docs/tasks/50-analysis-mcp-research.md`) and step 1, the report views and the read-only database login, on
   STAGING since 2026-12-12: `20261212000000_analysis_views.sql`, check 50 all true (28/28), behaviour test 36/36.
-  Waiting in `docs/deploy/production-log.md`; production needs it only when the connector goes live. Steps 2–5 wait
-  for the owner. See "Analysis connector".
+  Waiting in `docs/deploy/production-log.md`; production needs it only when the connector goes live. Step 2
+  (2026-12-12): the server at `/api/mcp` and the first six tools, tried on staging data through `next dev`; no SQL
+  file; closed on every production build until the sign-in exists. Steps 3–5 wait for the owner. See "Analysis
+  connector".
 - Next: Task 07 — polish.

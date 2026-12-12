@@ -1,0 +1,341 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { POST } from '../app/api/mcp/route';
+import { DEV_TOKEN_MIN, callerOf, devKeyAllowed } from '../lib/analysis/auth';
+import { isReaderAddress } from '../lib/analysis/db';
+import { INSTRUCTIONS } from '../lib/analysis/guide';
+import { ANSWER_MAX, NOT_SET_UP, READ_ONLY_MARKS, TRY_AGAIN, refusal } from '../lib/analysis/server';
+import { TOOLS } from '../lib/analysis/tools';
+import { AskAgain } from '../lib/analysis/tools/types';
+
+// The analysis connector as a whole: who may ask, what a chat app sees, and the locks that keep it read only.
+// No database is used here: the tools that read are tested on staging (see docs/tasks/50-analysis-mcp-research.md).
+
+const KEY = 'k'.repeat(48);
+const ADDRESS = 'http://localhost:3001/api/mcp';
+
+/** A chat app (the real MCP client library) talking to the route, without a network. */
+async function connect(era: 'legacy' | 'modern', key: string | null = KEY): Promise<Client> {
+  const client = new Client({ name: 'test-app', version: '1.0.0' }, era === 'modern' ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : undefined);
+  const transport = new StreamableHTTPClientTransport(new URL(ADDRESS), {
+    requestInit: key ? { headers: { Authorization: `Bearer ${key}` } } : undefined,
+    fetch: async (input, init) => POST(new Request(input as string | URL, init as RequestInit)),
+  });
+  await client.connect(transport);
+  return client;
+}
+
+function ask(body: unknown, key?: string): Promise<Response> {
+  return POST(
+    new Request(ADDRESS, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+function textOf(result: { content?: unknown }): string {
+  return ((result.content ?? []) as { type: string; text?: string }[]).map((c) => c.text ?? '').join('\n');
+}
+
+beforeEach(() => {
+  vi.stubEnv('NODE_ENV', 'test');
+  vi.stubEnv('VERCEL_ENV', '');
+  vi.stubEnv('ANALYSIS_DEV_TOKEN', KEY);
+  vi.stubEnv('ANALYSIS_DB_URL', '');
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe('who may ask (step 2: a developer key, never on a production build)', () => {
+  const header = `Bearer ${KEY}`;
+  const env = { NODE_ENV: 'development', ANALYSIS_DEV_TOKEN: KEY };
+
+  it('lets the right key in', () => {
+    expect(callerOf(header, env)).toEqual({ name: 'developer key', kind: 'developer' });
+  });
+
+  it('refuses when anything is missing or wrong', () => {
+    expect(callerOf(null, env)).toBeNull();
+    expect(callerOf('', env)).toBeNull();
+    expect(callerOf(KEY, env)).toBeNull(); // no "Bearer"
+    expect(callerOf(`Basic ${KEY}`, env)).toBeNull();
+    expect(callerOf(`Bearer ${'x'.repeat(48)}`, env)).toBeNull();
+    expect(callerOf(`Bearer ${KEY}k`, env)).toBeNull();
+    expect(callerOf(`Bearer ${KEY.slice(0, 47)}`, env)).toBeNull();
+  });
+
+  it('refuses everyone while no key is set on the server, or the key is short', () => {
+    expect(callerOf(header, { NODE_ENV: 'development' })).toBeNull();
+    expect(callerOf('Bearer ', { NODE_ENV: 'development', ANALYSIS_DEV_TOKEN: '' })).toBeNull();
+    const short = 's'.repeat(DEV_TOKEN_MIN - 1);
+    expect(callerOf(`Bearer ${short}`, { NODE_ENV: 'development', ANALYSIS_DEV_TOKEN: short })).toBeNull();
+  });
+
+  it('a production build refuses the right key too', () => {
+    expect(devKeyAllowed({ NODE_ENV: 'production' })).toBe(false);
+    expect(devKeyAllowed({ NODE_ENV: 'development', VERCEL_ENV: 'production' })).toBe(false);
+    expect(callerOf(header, { ...env, NODE_ENV: 'production' })).toBeNull();
+    expect(callerOf(header, { ...env, VERCEL_ENV: 'production' })).toBeNull();
+  });
+
+  it('the address answers 401 before anything else happens', async () => {
+    for (const res of [await ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), await ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'x'.repeat(48))]) {
+      expect(res.status).toBe(401);
+      expect(res.headers.get('www-authenticate')).toContain('Bearer');
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(await res.text()).not.toContain('get_overview');
+    }
+  });
+
+  it('the address answers 401 on a production build, right key or not', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    expect((await ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, KEY)).status).toBe(401);
+  });
+
+  it('a chat app without the key cannot connect', async () => {
+    await expect(connect('legacy', null)).rejects.toThrow();
+  });
+});
+
+describe.each(['legacy', 'modern'] as const)('what a chat app sees (%s protocol)', (era) => {
+  it('the six tools, each marked read only, with a title and a description', async () => {
+    const client = await connect(era);
+    expect(client.getServerVersion()).toMatchObject({ name: 'my-fit-brain-analysis' });
+    expect(client.getProtocolEra()).toBe(era);
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(['get_guide', 'get_overview', 'get_call_report', 'get_open_tasks', 'list_purchases', 'list_staff']);
+    for (const tool of tools) {
+      expect(tool.annotations, tool.name).toMatchObject(READ_ONLY_MARKS);
+      expect(tool.title, tool.name).toBeTruthy();
+      expect(tool.annotations?.title, tool.name).toBe(tool.title);
+      expect((tool.description ?? '').length, tool.name).toBeGreaterThan(60);
+      expect(tool.inputSchema.type, tool.name).toBe('object');
+    }
+    await client.close();
+  });
+
+  it('says once that it is read only', async () => {
+    const client = await connect(era);
+    expect(client.getInstructions()).toBe(INSTRUCTIONS);
+    expect(INSTRUCTIONS).toContain('READ ONLY');
+    await client.close();
+  });
+
+  it('the guide answers without the database', async () => {
+    const client = await connect(era);
+    const result = await client.callTool({ name: 'get_guide', arguments: {} });
+    expect(result.isError).toBeFalsy();
+    const text = textOf(result);
+    expect(text).toContain('# My Fit Brain Analysis: guide');
+    for (const tool of TOOLS) expect(text).toContain(`\`${tool.name}\``);
+    expect(text).toContain('(India time)');
+    await client.close();
+  });
+
+  it('a wrong date is explained to the person, before the database is asked', async () => {
+    const client = await connect(era);
+    const result = await client.callTool({ name: 'get_call_report', arguments: { from: '2026-13-40' } });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('"from" is not a date');
+    await client.close();
+  });
+
+  it('a tool that reads says "not set up" when the database setting is missing, and nothing more', async () => {
+    const client = await connect(era);
+    const result = await client.callTool({ name: 'list_staff', arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(NOT_SET_UP);
+    await client.close();
+  });
+
+  it('refuses to use any database login but the read-only one', async () => {
+    vi.stubEnv('ANALYSIS_DB_URL', 'postgresql://postgres.abcdefgh:secret-word@db.example.com:6543/postgres');
+    const client = await connect(era);
+    const result = await client.callTool({ name: 'get_overview', arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(NOT_SET_UP);
+    expect(textOf(result)).not.toContain('secret-word');
+    await client.close();
+  });
+
+  it('there is no tool to change anything, and an unknown tool is refused', async () => {
+    const client = await connect(era);
+    const refused = await client.callTool({ name: 'run_sql', arguments: { query: 'select 1' } }).then(
+      (r) => r.isError === true,
+      () => true,
+    );
+    expect(refused).toBe(true);
+    await client.close();
+  });
+});
+
+describe('the tools', () => {
+  it('have plain, unique names that start with what they do', () => {
+    const names = TOOLS.map((t) => t.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of names) {
+      expect(name).toMatch(/^(get|list|find|compare)_[a-z0-9]+(_[a-z0-9]+)*$/);
+      expect(name.length).toBeLessThanOrEqual(64);
+    }
+  });
+
+  it('never have a name that sounds like a change', () => {
+    for (const tool of TOOLS) {
+      expect(tool.name).not.toMatch(/(^|_)(add|create|update|set|delete|remove|mark|book|send|move|cancel|run|execute|write|sql|query)(_|$)/);
+    }
+  });
+
+  it('describe every input', () => {
+    for (const tool of TOOLS) {
+      for (const [key, field] of Object.entries(tool.input.shape)) {
+        expect((field as { description?: string }).description, `${tool.name}.${key}`).toBeTruthy();
+      }
+    }
+  });
+
+  it('a failure tells the chat nothing about the inside', () => {
+    expect(refusal(new AskAgain('"to" is before "from".'))).toBe('"to" is before "from".');
+    expect(refusal(new Error('relation "analysis.calls" does not exist'))).toBe(TRY_AGAIN);
+    expect(refusal('connect ECONNREFUSED 10.0.0.1:6543')).toBe(TRY_AGAIN);
+    expect(ANSWER_MAX).toBeLessThanOrEqual(150_000);
+  });
+});
+
+describe('the database login', () => {
+  it('only the read-only login is accepted', () => {
+    expect(isReaderAddress('postgresql://mcp_reader.abcdefgh:pw@pooler.example.com:6543/postgres')).toBe(true);
+    expect(isReaderAddress('postgresql://mcp_reader:pw@db.example.com:5432/postgres')).toBe(true);
+    expect(isReaderAddress('postgresql://postgres.abcdefgh:pw@pooler.example.com:6543/postgres')).toBe(false);
+    expect(isReaderAddress('postgresql://mcp_reader_admin:pw@db.example.com:5432/postgres')).toBe(false);
+    expect(isReaderAddress('postgresql://service_role:pw@db.example.com/postgres')).toBe(false);
+    expect(isReaderAddress('not an address')).toBe(false);
+    expect(isReaderAddress(undefined)).toBe(false);
+  });
+});
+
+// --- The locks in the code itself -------------------------------------------------------------------------------------
+// The connector may only run queries WE wrote, and only on the report views its login was given.
+
+const ADMIN = fileURLToPath(new URL('..', import.meta.url));
+
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? filesUnder(path) : /\.tsx?$/.test(name) ? [path] : [];
+  });
+}
+
+const SOURCES = [...filesUnder(join(ADMIN, 'lib', 'analysis')), join(ADMIN, 'app', 'api', 'mcp', 'route.ts')].map((path) => ({
+  path: path.slice(ADMIN.length).replace(/\\/g, '/'),
+  code: readFileSync(path, 'utf8'),
+}));
+
+/** The 17 views the login may read (migration 20261212000000) and the one function the tools may call. */
+const VIEWS = new Set([
+  'staff', 'questionnaires', 'people', 'clients', 'purchases', 'stages', 'assessment_payments', 'package_payments', 'calls',
+  'call_attempts', 'call_events', 'presentations', 'packages', 'sessions', 'open_tasks', 'under_18_stops', 'settings',
+]);
+const FUNCTIONS = new Set(['counsellor_days']);
+/** What may stand before a "(" in a query: counting and choosing, the SQL words that take brackets, our one function. */
+const CALLABLE = new Set([
+  'count', 'sum', 'min', 'max', 'avg', 'coalesce', 'nullif', 'greatest', 'least', 'upper', 'lower', 'round',
+  'filter', 'over', 'and', 'or', 'not', 'where', 'when', 'then', 'else', 'in', 'exists', 'as', 'on', 'by', 'select', 'from', 'distinct',
+  'counsellor_days',
+]);
+
+/** Every query in the code: the text inside sql`…` (with or without a row type). */
+function queries(code: string): string[] {
+  return [...code.matchAll(/\bsql(?:<[^`]*?>)?`([^`]*)`/g)].map((m) => m[1]);
+}
+
+/** What is wrong with one query; empty = it is a plain read of the report views. */
+function queryProblems(query: string): string[] {
+  const problems: string[] = [];
+  // Inside a query a ${…} holds one plain name (a value). Anything richer (a call, a sum, another query) is refused.
+  for (const [, inside] of query.matchAll(/\$\{([^}]*)\}/g)) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(inside.trim())) problems.push(`not a plain value: \${${inside}}`);
+  }
+  const text = query.replace(/\$\{[^}]*\}/g, '$v');
+  if (!/^SELECT\b/.test(text.trim())) problems.push('does not start with SELECT');
+  if (text.includes(';')) problems.push('more than one statement');
+  const word = /\b(insert|update|delete|truncate|drop|alter|create|grant|revoke|copy|call|do|set|execute|prepare|listen|notify|lock|vacuum|into)\b/i.exec(text);
+  if (word) problems.push(`the word "${word[1]}"`);
+  // Every table-like name after FROM / JOIN is analysis.<a granted view>, written with its schema.
+  for (const [, name] of text.matchAll(/\b(?:FROM|JOIN)\s+([^\s(),]+)/gi)) {
+    const [schema, view, ...more] = name.split('.');
+    if (schema !== 'analysis' || more.length > 0 || !(VIEWS.has(view) || FUNCTIONS.has(view))) problems.push(`reads ${name}`);
+  }
+  // No name of another schema anywhere (net.http_post, public.link_client_phone, auth.users …).
+  for (const [, schema] of text.matchAll(/\b([a-z_][a-z0-9_]*)\.[a-z_$]/gi)) {
+    if (schema !== 'analysis' && !/^[a-z]$/.test(schema)) problems.push(`names ${schema}.`); // one letter = a row alias
+  }
+  // Only a short list of plain functions may be called (so never set_config, pg_sleep, query_to_xml, dblink …).
+  for (const [, name] of text.matchAll(/\b([a-z_][a-z0-9_]*)\s*\(/gi)) {
+    if (!CALLABLE.has(name.toLowerCase())) problems.push(`calls ${name}()`);
+  }
+  return problems;
+}
+
+describe('read-only locks in the code', () => {
+  it('finds the connector\'s files and its queries', () => {
+    expect(SOURCES.length).toBeGreaterThanOrEqual(12);
+    expect(SOURCES.flatMap((s) => queries(s.code)).length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('never builds a query from text', () => {
+    for (const { path, code } of SOURCES) {
+      const lines = code.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*'));
+      const live = lines.join('\n');
+      expect(live, path).not.toMatch(/\.unsafe\s*\(/);
+      expect(live, path).not.toMatch(/\bsql\s*\(/); // sql(…) can put a name or a list into a query
+      expect(live, path).not.toMatch(/\.file\s*\(/);
+      expect(live, path).not.toMatch(/\.simple\s*\(/);
+    }
+  });
+
+  it('never uses the apps\' own database keys', () => {
+    for (const { path, code } of SOURCES) {
+      expect(code, path).not.toMatch(/SUPABASE_SERVICE_ROLE_KEY|createAdminClient|supabase\/admin|supabase\/server|@supabase\//);
+      expect(code, path).not.toMatch(/STAGING_DB_URL|PROD_DB_URL/);
+    }
+  });
+
+  it('every query is one SELECT on the report views, with every value passed as a value', () => {
+    for (const { path, code } of SOURCES) {
+      for (const query of queries(code)) expect(queryProblems(query), `${path}: ${query.trim().slice(0, 60)}`).toEqual([]);
+    }
+  });
+
+  it('the check itself catches what it should', () => {
+    const bad = (query: string) => queryProblems(query).length > 0;
+    expect(queryProblems('SELECT name FROM analysis.staff s WHERE s.staff_id = ${who}::uuid')).toEqual([]);
+    expect(queryProblems('SELECT * FROM analysis.counsellor_days(${from}::date, ${to}::date)')).toEqual([]);
+    expect(bad('UPDATE analysis.staff SET name = ${name}')).toBe(true);
+    expect(bad('SELECT 1; DELETE FROM analysis.staff')).toBe(true);
+    expect(bad('SELECT * FROM public.clients')).toBe(true);
+    expect(bad('SELECT * FROM clients')).toBe(true);
+    expect(bad('SELECT * FROM analysis._people')).toBe(true);
+    expect(bad('SELECT * FROM analysis.staff JOIN auth.users u ON true')).toBe(true);
+    expect(bad('SELECT net.http_post(${url})')).toBe(true);
+    expect(bad('SELECT public.link_client_phone(${phone})')).toBe(true);
+    expect(bad('SELECT * INTO copy_of FROM analysis.staff')).toBe(true);
+    expect(bad('SELECT set_config(${name}, ${value}, false)')).toBe(true);
+    expect(bad('SELECT query_to_xml(${text}, true, true, ${ns})')).toBe(true);
+    expect(bad('SELECT pg_sleep(${seconds})')).toBe(true);
+    expect(bad('SELECT * FROM analysis.staff WHERE ${where}')).toBe(false); // one plain name is a value …
+    expect(bad('SELECT * FROM analysis.staff ${sql(order)}')).toBe(true); // … anything richer is refused
+    expect(bad('SELECT * FROM analysis.staff WHERE name = ${a + b}')).toBe(true);
+    expect(bad('SELECT * FROM analysis.${view}')).toBe(true);
+  });
+});
