@@ -90,7 +90,15 @@ token table).
 
 ## To paste later, in order
 
-Nothing waiting.
+1. `20261212000000_analysis_views.sql` — step 1 of the read-only analysis connector (MCP): a new schema `analysis`
+   with 17 report views and 6 read-only functions, and the database login `mcp_reader`, which may read those views
+   and nothing else. **Removes nothing; no existing table, function or access rule is changed; no row is written.**
+   On staging since 2026-12-12 (checks 28 of 28 true, behaviour test 36 of 36 true). After pasting, run
+   `docs/tasks/50-analysis-views-verify.sql` (every row must say true).
+   - Production does not need it until the connector itself goes live (step 5 of
+     `docs/tasks/50-analysis-mcp-research.md`); pasting it earlier is harmless.
+   - The login cannot log in until its password is set by hand, at that go-live:
+     `ALTER ROLE mcp_reader WITH LOGIN PASSWORD '<a long random password>';` (do not save that query anywhere).
 
 (`20261211000000_access_rules_once_per_query.sql` went live on 2026-12-11, 12:10 pm IST: row 60 above.)
 

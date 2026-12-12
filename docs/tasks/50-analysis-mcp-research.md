@@ -220,9 +220,13 @@ India time, 12-hour; a person is named in plain words ("Reetu") and matched to t
 
 SQL (additive only, staging first, owner pastes on production):
 
-- a new schema `analysis` with the report views (masked: name + last 4 digits) and a few read-only functions;
-- the login role `mcp_reader` with rights on that schema only (its password is set by the owner by hand, never in a file);
-- three small tables of the connector itself: sign-in codes, passes, usage log (with access rules);
+- a new schema `analysis` with the report views (masked: name + last 4 digits) and a few read-only functions
+  (**done, step 1**: `20261212000000_analysis_views.sql`);
+- the login role `mcp_reader` with rights on that schema only (its password is set by the owner by hand, never in a
+  file) (**done, step 1**, same file);
+- three small tables of the connector itself: sign-in codes, passes, usage log (with access rules). **Moved to
+  step 3** (2026-12-12): they are designed together with the sign-in code that uses them, so the file never has to
+  be changed after it ran;
 - if the new role is chosen: a wider allowed-values list for `profiles.role` (standing permission) and "not this
   role" rules next to the existing ones, exactly as was done for the PC role.
 
@@ -258,8 +262,81 @@ screen after signing in); `lib/auth.ts`, the Supabase helpers and existing rules
 
 ## 12. Proposed steps (each on staging, each stops for the owner)
 
-1. SQL: the `analysis` schema, the read-only login, the connector's three tables; checks and a behaviour test.
+1. SQL: the `analysis` schema and the read-only login; checks and a behaviour test. **Done on staging, 2026-12-12**
+   (see "Step 1: what was built" below).
 2. The server and the first tools (guide, staff, overview, call report, open tasks, purchases), tested with the Inspector.
-3. Sign-in: the Allow screen, passes, Analysis access in Settings, the new role in Team.
+3. Sign-in: the Allow screen, passes (with the connector's three tables), Analysis access in Settings and per person
+   in Team, the new role in Team.
 4. The remaining tools, tests, usage log.
 5. Real Claude against staging data; the owner tests; then production SQL, the new setting, and the seniors connect.
+
+## 13. Step 1: what was built (staging, 2026-12-12)
+
+Files: `supabase/migrations/20261212000000_analysis_views.sql` · checks `docs/tasks/50-analysis-views-verify.sql`
+(28 rows) · behaviour test `supabase/staging/staging-test-analysis-views.sql` (36 rows, rolled back). Additive only:
+nothing existing was changed and no row was written.
+
+**The login `mcp_reader`.** May read the 17 views below and call the 6 functions they need; nothing else is granted
+to it. Its sessions start read only, 15 seconds a query. It cannot log in until a password is set by hand.
+
+**The 17 report views** (schema `analysis`; a client is a name + `mobile_ending`; money in paise; times as stored):
+
+| View | One row is | Used for |
+|---|---|---|
+| `staff` | a staff member (name, role, active) | who is in the team |
+| `questionnaires` | an assessment (code, name) | names |
+| `people` | a number that ever came (registered or not) | "how many came", finding someone |
+| `clients` | a registered client (gender, age band, city, state, coordinator, CRM, counsellors) | client counts and groups |
+| `purchases` | an assessment purchase or open try, as on Purchases | the funnel: `stage_now`, tries, assessment, presentation, package, `not_interested_at` |
+| `stages` | one of the five journey steps of a purchase | planned and actual times |
+| `assessment_payments` | an assessment payment or try | money, methods, failed tries, refunds |
+| `package_payments` | a package payment or try | package money, before / after the handover |
+| `calls` | a call of the team | `first_due_at`, `response`, `late_now`, attempts |
+| `call_attempts` | one "Mark as call done" | who called, `result`, `on_time`, follow-up |
+| `call_events` | something that happened to a call by itself | created, paid, booked, reopened ... |
+| `presentations` | a report presentation booking | booked, done, not marked done, cancelled, reschedules |
+| `packages` | a started package, as on CRM | paid, remaining, sessions, next instalment, open call |
+| `sessions` | a package session | booked, done, not marked done, reschedules |
+| `open_tasks` | an open task right now, as on Team follow-ups | who is late |
+| `under_18_stops` | an under-18 stop (dates only) | counts |
+| `settings` | one row: go-live, the package, the working day | the rules behind the answers |
+
+Functions: `counsellor_days(from, to)` (free / booked / off slots per counsellor and day, 93 days at most) for the
+tools; `purchase_flags`, `working_due`, `reminder_due`, `package_next`, `safe_text` for the views.
+
+**Never in any view** (checked by the verify file from the database's own records of what each view reads): a full
+number, an email, relationship status, exact age, an assessment answer / result / report, a client detail, a safety
+alert, a counsellor's conclusion, a session note, a note or reason typed by staff, a proof link, a reference or
+Razorpay ID. Text written by the payment gateway or by a rule passes through `safe_text()`, which blanks anything
+that looks like an email / UPI id or 6+ digits.
+
+**How "on time" is worked out.**
+
+- `calls.response` says what happened by the call's FIRST due time: `called_on_time` · `called_late` ·
+  `closed_before_due` (no call needed: the client did the step) · `closed_after_due` (nobody called before it was
+  due; it closed later by itself) · `open_overdue` · `open_not_due` · `no_call_due` (closed by the go-live /
+  before-the-system / not-needed rule).
+- `call_attempts.on_time`: the attempt was made at or before the due time in force then (the first due time, or the
+  follow-up set by the attempt before it).
+- A call's first due time is its own due time while nobody changed it. After a follow-up or a reopen it is worked
+  out by the rule (checked on staging: start + 2 working hours for 92 of 92 untouched Payment, Assessment, Booking,
+  Package, Welcome, Session booking and Instalment calls; Reminder at its fixed time; Pending payment at the date
+  promised with the first part payment). No added column was needed.
+- How late something is, in working time, is counted by the connector (the same `workingMinutesBetween()` as Team
+  follow-ups), not in SQL.
+
+**Same numbers as the screens** (behaviour test, row for row): `open_tasks` = `pc_tasks()` (Team follow-ups);
+`packages` = `crm_packages()` + `crm_package_progress()` (CRM); `purchases` = the rows of the Purchases screen with
+`before_system` / `is_open` from the database's own functions. `stage_now` repeats `stageText()` of the admin app:
+the two must stay the same.
+
+**One rule that must never be broken: the connector runs only our fixed questions, never SQL written by the AI.**
+Supabase leaves a few things open to every database login (outbound web calls of `pg_net` and its two tables, and
+the old functions `link_client_phone`, `is_super_admin`, `is_active_staff`, `get_current_staff_profile_id`,
+`presentation_label`). They cannot be closed for one login only, and a session can switch "read only" off for
+itself. None of this is reachable while the connector sends only its own fixed queries; a "run any SQL" tool would
+open it.
+
+**Limits to tell the seniors.** Who owned a call in the past is not kept (after Move clients, old calls show under
+the new coordinator; who MADE each call attempt is exact). Calls exist only since go-live. `clients` carries city,
+state, gender and age band per client so the tools can count by them; the tools give them as counts only.

@@ -965,6 +965,43 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   not affected. (The migration's comments still say super admins may change data: written before this decision; the
   database part is the same either way.)
 
+### Analysis connector (read-only MCP), step 1: report views (owner, 2026-12-12; staging only so far)
+
+- The plan, the 24 tools and the five steps: `docs/tasks/50-analysis-mcp-research.md` (section 13 = what step 1
+  built). Seniors will ask questions about the business from their own Claude ("how many came", "is Reetu calling on
+  time"). **Read only; a client is a name + the last 4 digits of the number; no reports, answers, notes.**
+- Migration `20261212000000_analysis_views.sql`, checks `docs/tasks/50-analysis-views-verify.sql` (28 rows),
+  behaviour test `supabase/staging/staging-test-analysis-views.sql` (36 rows, rolled back). Additive only: nothing
+  existing changed, no row written. Not on production yet (needed only when the connector goes live).
+- **Schema `analysis`**: 17 report views (`staff`, `questionnaires`, `people`, `clients`, `purchases`, `stages`,
+  `assessment_payments`, `package_payments`, `calls`, `call_attempts`, `call_events`, `presentations`, `packages`,
+  `sessions`, `open_tasks`, `under_18_stops`, `settings`) and 6 read-only functions (`counsellor_days(from, to)` for
+  the tools; `purchase_flags`, `working_due`, `reminder_due`, `package_next`, `safe_text` for the views). Money in
+  paise, times as stored; the connector turns them into rupees and India time. `analysis._people` (the numbers) is
+  inside only.
+- **Login `mcp_reader`**: SELECT on those views, EXECUTE on those functions, nothing else; sessions start read only
+  with a 15-second limit. It cannot log in until the owner sets a password by hand (never in a file). The apps'
+  logins (`anon`, `authenticated`, `service_role`) have nothing in `analysis`. Never add `analysis` to the exposed
+  schemas of the Supabase API.
+- **Never in a view** (the verify file checks it from what each view really reads): full number, email, relationship
+  status, exact age, answers / results / reports, client details, alerts, conclusions, session notes, a note or
+  reason typed by staff, proof links, reference or Razorpay IDs. Gateway and rule text goes through `safe_text()`.
+  A new view or column must keep to this; add it to the verify lists.
+- **The views repeat rules of the screens and must match them**: `purchases.stage_now` = `stageText()`
+  (`admin/components/purchases/row-parts.tsx`); payment words = `paymentLabel` / `paymentStage` / `receivedOf`;
+  `open_tasks` = `pc_tasks()`; `packages` = `crm_packages()` + `crm_package_progress()` (the behaviour test
+  compares the last two row for row). Change a screen rule → change the view in a NEW migration.
+- **On time**: `calls.response` (called_on_time · called_late · closed_before_due · closed_after_due · open_overdue
+  · open_not_due · no_call_due) is measured against the call's first due time; `call_attempts.on_time` against the
+  due time in force then (first due time, or the follow-up before it). Who owned a call in the past is not kept;
+  who made each attempt is.
+- **Never give the connector a tool that runs SQL written by the AI.** It runs only our fixed queries. Supabase
+  leaves a few things open to every database login (`pg_net` web calls and its tables, a few old functions such as
+  `link_client_phone`), which cannot be closed for one login only.
+- Next: step 2 (the server in the admin app, `/api/mcp`, first tools), step 3 (sign-in with an Allow screen,
+  **Analysis access** per person in Team, a read-only Analyst role, the connector's own three tables), step 4
+  (remaining tools, usage log), step 5 (real Claude on staging, then production). Each waits for the owner.
+
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
 - Migration `20261121600000_counsellor_clients.sql`, checks `docs/tasks/30-counsellor-clients-verify.sql`, behaviour
@@ -1250,6 +1287,8 @@ so copy the master file there before using a new combination.
   Counsellor-only data (answers, results) lives in tables clients and coordinators cannot read (`can_view_reports()`);
   a CRM or PC login reads none of it.
 - Never trust client metadata for authorisation; check `profiles` / `clients` by `auth.uid()`.
+- The schema `analysis` and the login `mcp_reader` belong to the analysis connector (see "Analysis connector"):
+  views only, no tables, no access rules; grant `mcp_reader` nothing outside that schema.
 
 ## Do not touch without an explicit task
 
@@ -1441,4 +1480,10 @@ existing migrations, `.env*` files.
   Package payments, money cards for each, one Filters button with a side sheet, one table, export of the list on
   screen; the side panel of the other pages slides like the Payments sheet. Admin app only; **no SQL**. Tested on
   staging with the fake logins.
+- **In progress: the read-only analysis connector (MCP)** (branches `step-analysis-mcp` (research) →
+  `step-analysis-views` (step 1); not merged, not pushed). Research
+  (`docs/tasks/50-analysis-mcp-research.md`) and step 1, the report views and the read-only database login, on
+  STAGING since 2026-12-12: `20261212000000_analysis_views.sql`, check 50 all true (28/28), behaviour test 36/36.
+  Waiting in `docs/deploy/production-log.md`; production needs it only when the connector goes live. Steps 2–5 wait
+  for the owner. See "Analysis connector".
 - Next: Task 07 — polish.
