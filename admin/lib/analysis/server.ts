@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 
+import type { Caller } from './auth';
 import { AnalysisNotSetUp } from './db';
 import { INSTRUCTIONS, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from './guide';
 import { TOOLS } from './tools';
@@ -29,8 +30,8 @@ export function refusal(err: unknown): string {
   return TRY_AGAIN;
 }
 
-/** A fresh server for one request. `clock` is for the tests. */
-export function buildServer(clock: () => Date = () => new Date()): McpServer {
+/** A fresh server for one request of one signed-in staff member. `clock` is for the tests. */
+export function buildServer(caller: Caller, clock: () => Date = () => new Date()): McpServer {
   const server = new McpServer({ name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
   for (const tool of TOOLS) {
     server.registerTool(
@@ -38,7 +39,7 @@ export function buildServer(clock: () => Date = () => new Date()): McpServer {
       { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: { title: tool.title, ...READ_ONLY_MARKS } },
       async (args) => {
         try {
-          const text = await tool.run(args, { now: clock() });
+          const text = await tool.run(args, { now: clock(), caller });
           return { content: [{ type: 'text' as const, text: cut(text) }] };
         } catch (err) {
           // The real reason stays in the server log; the chat never sees table names, queries or connection details.

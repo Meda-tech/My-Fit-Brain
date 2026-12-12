@@ -16,7 +16,7 @@ interface StaffRow {
   late_tasks: number;
 }
 
-const ROLE_ORDER: readonly string[] = ['coordinator', 'crm', 'counsellor', 'pc', 'super_admin'];
+const ROLE_ORDER: readonly string[] = ['coordinator', 'crm', 'counsellor', 'pc', 'analyst', 'super_admin'];
 
 /** Pure: the rows as an answer. */
 export function renderStaff(rows: StaffRow[], unassigned: { open: number; late: number }, now: Date): string {

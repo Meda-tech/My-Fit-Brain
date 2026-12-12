@@ -1,8 +1,9 @@
 # STAGING ONLY. Gives the analysis connector's database login (mcp_reader) a new random password and writes the
-# connector's settings for local development into admin/.env.development.local (git-ignored; `next dev` only,
+# connector's setting for local development into admin/.env.development.local (git-ignored; `next dev` only,
 # which runs on staging):
 #   ANALYSIS_DB_URL     the read-only login through Supabase's pooler, transaction mode (port 6543)
-#   ANALYSIS_DEV_TOKEN  a key for local testing with the MCP Inspector (kept if one is already there)
+# The developer key of step 2 (ANALYSIS_DEV_TOKEN) is gone: since step 3 everyone signs in. An old line with it is
+# taken out of the file (nothing reads it).
 # Never connects to production: it reads only STAGING_DB_URL from supabase/.env.db. Prints nothing secret.
 #
 #   powershell -File supabase/staging-mcp-login.ps1
@@ -58,17 +59,11 @@ Invoke-Sql -Sql $setPassword -UrlVar 'STAGING_DB_URL' | Out-Null
 $mcpUrl = 'postgresql://mcp_reader.' + $ref + ':' + $env:MCP_PW + '@' + $poolerHost + ':6543/' + $database
 $env:MCP_DB_URL = $mcpUrl
 
-# 3. Write the settings (other lines are kept as they are).
-$lines = @(Get-Content $envDev | Where-Object { $_ -notmatch '^ANALYSIS_DB_URL=' })
-$hasToken = $false
-foreach ($l in $lines) { if ($l -match '^ANALYSIS_DEV_TOKEN=\S{40,}$') { $hasToken = $true } }
-if (-not $hasToken) {
-  $lines = @($lines | Where-Object { $_ -notmatch '^ANALYSIS_DEV_TOKEN=' })
-  $lines += 'ANALYSIS_DEV_TOKEN=' + (New-Secret 36)
-}
+# 3. Write the setting (other lines are kept as they are; the unused developer key of step 2 is taken out).
+$lines = @(Get-Content $envDev | Where-Object { $_ -notmatch '^ANALYSIS_DB_URL=' -and $_ -notmatch '^ANALYSIS_DEV_TOKEN=' })
 $lines += 'ANALYSIS_DB_URL=' + $mcpUrl
 [IO.File]::WriteAllLines($envDev, $lines, (New-Object Text.UTF8Encoding $false))
-'written: ANALYSIS_DB_URL and ANALYSIS_DEV_TOKEN in admin/.env.development.local'
+'written: ANALYSIS_DB_URL in admin/.env.development.local'
 
 # 4. Try the login (the pooler can need a moment to learn a new password).
 $check = "select 'the login works: ' || current_user || ', read only = ' || current_setting('transaction_read_only') || ', staff rows = ' || (select count(*) from analysis.staff);"

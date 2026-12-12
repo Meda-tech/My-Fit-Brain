@@ -6,6 +6,7 @@ import { Mail, Lock, ArrowRight, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { createClient } from '../../lib/supabase/client';
 import { AuthLayout } from '../../components/AuthLayout';
 import { Button, Notice, inputClasses, labelClasses } from '../../components/brand';
+import { afterLogin } from '../../lib/connect/paths';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -40,8 +41,9 @@ export default function LoginPage() {
       }
 
       if (data.user) {
-        // Refresh router so server middleware sees session cookie
-        router.push('/dashboard');
+        // Refresh router so server middleware sees session cookie. The dashboard, or back to the analysis
+        // connector's Allow screen when the person came from there (nothing else is ever followed).
+        router.push(afterLogin(window.location.search));
         router.refresh();
       }
     } catch (err: unknown) {

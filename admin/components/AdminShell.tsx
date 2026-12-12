@@ -1,5 +1,7 @@
 import { cookies } from 'next/headers';
 import { StaffRole } from '../lib/types';
+import { hasAnalysisByRole } from '../lib/roles';
+import { myAnalysisAccess } from '../lib/services/analysis-access';
 import { getReadOnly } from '../lib/services/read-only';
 import { AdminShellClient } from './AdminShellClient';
 import { SIDEBAR_COOKIE } from './sidebar-cookie';
@@ -20,8 +22,17 @@ export async function AdminShell({ fullName, role, children }: AdminShellProps) 
     () => false
   );
 
+  // The "Analysis" menu item (the read-only connector for Claude): super admins and analysts by role, anyone else when
+  // a super admin switched Analysis access on for them. Like the banner, the answer follows the page.
+  const analysis = hasAnalysisByRole(role)
+    ? Promise.resolve(true)
+    : myAnalysisAccess().then(
+        (allowed) => allowed,
+        () => false
+      );
+
   return (
-    <AdminShellClient fullName={fullName} role={role} initialCollapsed={initialCollapsed} readOnly={readOnly}>
+    <AdminShellClient fullName={fullName} role={role} initialCollapsed={initialCollapsed} readOnly={readOnly} analysis={analysis}>
       {children}
     </AdminShellClient>
   );

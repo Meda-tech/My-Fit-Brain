@@ -9,6 +9,7 @@ import {
   moveCounsellorClients,
   moveCrmClients,
 } from '../../lib/services/team';
+import { setAnalysisAccess } from '../../lib/services/analysis-access';
 import { ROLE_LABELS } from '../../lib/roles';
 import { revalidatePath } from 'next/cache';
 
@@ -100,6 +101,19 @@ export async function moveClientsAction(
   revalidatePath('/purchases');
   const { moved, toName } = result.data;
   return { success: true, message: `${moved} ${moved === 1 ? 'client' : 'clients'} moved to ${toName}.` };
+}
+
+/** Team: switch Analysis access (the read-only connector for Claude) on or off for one staff member. */
+export async function setAnalysisAccessAction(profileId: string, on: boolean): Promise<TeamActionState> {
+  const blocked = await readOnlyRefusal();
+  if (blocked) return { success: false, error: blocked };
+  const result = await setAnalysisAccess(profileId, on);
+  if (!result.success) {
+    return { success: false, error: result.error };
+  }
+  revalidatePath('/team');
+  revalidatePath('/analysis');
+  return { success: true };
 }
 
 export async function resetPasswordAction(

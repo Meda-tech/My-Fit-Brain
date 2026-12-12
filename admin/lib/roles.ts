@@ -6,6 +6,7 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
   counsellor: 'Counsellor',
   crm: 'CRM',
   pc: 'Process Coordinator',
+  analyst: 'Analyst',
 };
 
 /**
@@ -27,10 +28,26 @@ export function isPc(role: string): boolean {
   return role === 'pc';
 }
 
-/** Staff who work on their own pages only (CRM, PC): where every other page sends them. null = the normal menu. */
+/**
+ * An analyst (owner, 2026-12-12) only asks Claude about the numbers through the read-only analysis connector. In the
+ * staff portal they have one page, Analysis (how to connect, their connections). Every other page sends them there,
+ * and the database closes clients, assessments and reports for an analyst login (migration 20261212100000).
+ */
+export const ANALYST_HOME = '/analysis';
+export function isAnalyst(role: string): boolean {
+  return role === 'analyst';
+}
+
+/** Roles that may always use the analysis connector. Everyone else needs Analysis access switched on in Team. */
+export function hasAnalysisByRole(role: string): boolean {
+  return role === 'super_admin' || isAnalyst(role);
+}
+
+/** Staff who work on their own pages only (CRM, PC, analyst): where every other page sends them. null = the normal menu. */
 export function limitedHome(role: string): string | null {
   if (isCrm(role)) return CRM_HOME;
   if (isPc(role)) return PC_HOME;
+  if (isAnalyst(role)) return ANALYST_HOME;
   return null;
 }
 

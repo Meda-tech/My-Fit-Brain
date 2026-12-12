@@ -6,7 +6,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { POST } from '../app/api/mcp/route';
-import { DEV_TOKEN_MIN, callerOf, devKeyAllowed } from '../lib/analysis/auth';
+import { callerIn } from '../lib/analysis/auth';
 import { isReaderAddress } from '../lib/analysis/db';
 import { INSTRUCTIONS } from '../lib/analysis/guide';
 import { ANSWER_MAX, NOT_SET_UP, READ_ONLY_MARKS, TRY_AGAIN, refusal } from '../lib/analysis/server';
@@ -14,31 +14,40 @@ import { TOOLS } from '../lib/analysis/tools';
 import { AskAgain } from '../lib/analysis/tools/types';
 
 // The analysis connector as a whole: who may ask, what a chat app sees, and the locks that keep it read only.
-// No database is used here: the tools that read are tested on staging (see docs/tasks/50-analysis-mcp-research.md).
+// No database is used here: the pass check is replaced by a stand-in (the real one is tested on staging, see
+// supabase/staging/staging-test-analysis-signin.sql), and the tools that read are tested on staging too.
 
-const KEY = 'k'.repeat(48);
+const passes = vi.hoisted(() => ({ checkPass: vi.fn() }));
+vi.mock('../lib/services/analysis-passes', () => passes);
+
+/** A pass of the right shape (the stand-in decides whether it is good). */
+const PASS = `mfba_${'a'.repeat(43)}`;
+const PERSON = { passId: '11111111-1111-4111-8111-111111111111', id: '22222222-2222-4222-8222-222222222222', name: 'Test Analyst', role: 'analyst' };
 const ADDRESS = 'http://localhost:3001/api/mcp';
+const SIGN_IN_AT = 'resource_metadata="http://localhost:3001/.well-known/oauth-protected-resource/api/mcp"';
 
 /** A chat app (the real MCP client library) talking to the route, without a network. */
-async function connect(era: 'legacy' | 'modern', key: string | null = KEY): Promise<Client> {
+async function connect(era: 'legacy' | 'modern', pass: string | null = PASS): Promise<Client> {
   const client = new Client({ name: 'test-app', version: '1.0.0' }, era === 'modern' ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : undefined);
   const transport = new StreamableHTTPClientTransport(new URL(ADDRESS), {
-    requestInit: key ? { headers: { Authorization: `Bearer ${key}` } } : undefined,
+    requestInit: pass ? { headers: { Authorization: `Bearer ${pass}` } } : undefined,
     fetch: async (input, init) => POST(new Request(input as string | URL, init as RequestInit)),
   });
   await client.connect(transport);
   return client;
 }
 
-function ask(body: unknown, key?: string): Promise<Response> {
+function ask(body: unknown, authorization?: string): Promise<Response> {
   return POST(
     new Request(ADDRESS, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(authorization ? { Authorization: authorization } : {}) },
       body: JSON.stringify(body),
     }),
   );
 }
+
+const LIST = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
 
 function textOf(result: { content?: unknown }): string {
   return ((result.content ?? []) as { type: string; text?: string }[]).map((c) => c.text ?? '').join('\n');
@@ -47,9 +56,10 @@ function textOf(result: { content?: unknown }): string {
 beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubEnv('VERCEL_ENV', '');
-  vi.stubEnv('ANALYSIS_DEV_TOKEN', KEY);
   vi.stubEnv('ANALYSIS_DB_URL', '');
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  passes.checkPass.mockReset();
+  passes.checkPass.mockResolvedValue({ ok: true, person: PERSON });
 });
 
 afterEach(() => {
@@ -57,54 +67,77 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('who may ask (step 2: a developer key, never on a production build)', () => {
-  const header = `Bearer ${KEY}`;
-  const env = { NODE_ENV: 'development', ANALYSIS_DEV_TOKEN: KEY };
-
-  it('lets the right key in', () => {
-    expect(callerOf(header, env)).toEqual({ name: 'developer key', kind: 'developer' });
+describe('who may ask (a pass from the sign-in, checked on every question)', () => {
+  it('without a pass: 401, with the address where a chat app starts the sign-in', async () => {
+    const res = await ask(LIST);
+    expect(res.status).toBe(401);
+    const header = res.headers.get('www-authenticate') ?? '';
+    expect(header.startsWith('Bearer ')).toBe(true);
+    expect(header).toContain(SIGN_IN_AT);
+    expect(header).toContain('scope="analysis.read"');
+    expect(header).not.toContain('invalid_token');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.text()).not.toContain('get_overview');
+    expect(passes.checkPass).not.toHaveBeenCalled();
   });
 
-  it('refuses when anything is missing or wrong', () => {
-    expect(callerOf(null, env)).toBeNull();
-    expect(callerOf('', env)).toBeNull();
-    expect(callerOf(KEY, env)).toBeNull(); // no "Bearer"
-    expect(callerOf(`Basic ${KEY}`, env)).toBeNull();
-    expect(callerOf(`Bearer ${'x'.repeat(48)}`, env)).toBeNull();
-    expect(callerOf(`Bearer ${KEY}k`, env)).toBeNull();
-    expect(callerOf(`Bearer ${KEY.slice(0, 47)}`, env)).toBeNull();
-  });
-
-  it('refuses everyone while no key is set on the server, or the key is short', () => {
-    expect(callerOf(header, { NODE_ENV: 'development' })).toBeNull();
-    expect(callerOf('Bearer ', { NODE_ENV: 'development', ANALYSIS_DEV_TOKEN: '' })).toBeNull();
-    const short = 's'.repeat(DEV_TOKEN_MIN - 1);
-    expect(callerOf(`Bearer ${short}`, { NODE_ENV: 'development', ANALYSIS_DEV_TOKEN: short })).toBeNull();
-  });
-
-  it('a production build refuses the right key too', () => {
-    expect(devKeyAllowed({ NODE_ENV: 'production' })).toBe(false);
-    expect(devKeyAllowed({ NODE_ENV: 'development', VERCEL_ENV: 'production' })).toBe(false);
-    expect(callerOf(header, { ...env, NODE_ENV: 'production' })).toBeNull();
-    expect(callerOf(header, { ...env, VERCEL_ENV: 'production' })).toBeNull();
-  });
-
-  it('the address answers 401 before anything else happens', async () => {
-    for (const res of [await ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), await ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'x'.repeat(48))]) {
-      expect(res.status).toBe(401);
-      expect(res.headers.get('www-authenticate')).toContain('Bearer');
-      expect(res.headers.get('cache-control')).toBe('no-store');
-      expect(await res.text()).not.toContain('get_overview');
+  it('a text that is not one of our passes is refused without asking the database', async () => {
+    for (const header of ['Bearer ' + 'x'.repeat(48), `Bearer mfbr_${'a'.repeat(43)}`, `Bearer ${PASS}a`, `Bearer ${PASS.slice(0, -1)}`]) {
+      const res = await ask(LIST, header);
+      expect(res.status, header).toBe(401);
+      expect(res.headers.get('www-authenticate'), header).toContain('error="invalid_token"');
+      expect(res.headers.get('www-authenticate'), header).toContain(SIGN_IN_AT);
     }
+    // Not "Bearer <pass>" at all: treated as no pass.
+    for (const header of [PASS, `Basic ${PASS}`, 'Bearer ']) expect((await ask(LIST, header)).status, header).toBe(401);
+    expect(passes.checkPass).not.toHaveBeenCalled();
   });
 
-  it('the address answers 401 on a production build, right key or not', async () => {
+  it('a pass the database refuses (ended, too old, person inactive or access off): 401, sign in again', async () => {
+    passes.checkPass.mockResolvedValue({ ok: false, reason: 'refused' });
+    const res = await ask(LIST, `Bearer ${PASS}`);
+    expect(res.status).toBe(401);
+    expect(res.headers.get('www-authenticate')).toContain('error="invalid_token"');
+    expect(await res.text()).not.toContain('get_overview');
+    expect(passes.checkPass).toHaveBeenCalledWith(PASS);
+  });
+
+  it('when the check itself cannot run: "try again" (503), never "your pass is bad"', async () => {
+    passes.checkPass.mockResolvedValue({ ok: false, reason: 'unavailable' });
+    const res = await ask(LIST, `Bearer ${PASS}`);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(res.headers.get('www-authenticate')).toBeNull();
+    expect(await res.text()).not.toContain('get_overview');
+  });
+
+  it('a good pass is checked on every question, and the answer is never cached', async () => {
+    const first = await ask(LIST, `Bearer ${PASS}`);
+    expect(first.status).toBe(200);
+    expect(first.headers.get('cache-control')).toBe('no-store');
+    expect(await first.text()).toContain('get_overview');
+    await ask(LIST, `Bearer ${PASS}`);
+    expect(passes.checkPass).toHaveBeenCalledTimes(2);
+  });
+
+  it('there is no key that works without the sign-in, on any build', async () => {
+    vi.stubEnv('ANALYSIS_DEV_TOKEN', 'k'.repeat(48));
+    expect((await ask(LIST, `Bearer ${'k'.repeat(48)}`)).status).toBe(401);
     vi.stubEnv('NODE_ENV', 'production');
-    expect((await ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, KEY)).status).toBe(401);
+    expect((await ask(LIST, `Bearer ${'k'.repeat(48)}`)).status).toBe(401);
+    expect(passes.checkPass).not.toHaveBeenCalled();
   });
 
-  it('a chat app without the key cannot connect', async () => {
+  it('a chat app without a pass cannot connect', async () => {
     await expect(connect('legacy', null)).rejects.toThrow();
+  });
+
+  it('the person behind the pass is read back only when it is complete', () => {
+    expect(callerIn({ caller: PERSON })).toEqual(PERSON);
+    expect(callerIn(undefined)).toBeNull();
+    expect(callerIn({})).toBeNull();
+    expect(callerIn({ caller: { ...PERSON, id: 7 } })).toBeNull();
+    expect(callerIn({ caller: { name: 'x' } })).toBeNull();
   });
 });
 
@@ -309,6 +342,18 @@ describe('read-only locks in the code', () => {
       expect(code, path).not.toMatch(/SUPABASE_SERVICE_ROLE_KEY|createAdminClient|supabase\/admin|supabase\/server|@supabase\//);
       expect(code, path).not.toMatch(/STAGING_DB_URL|PROD_DB_URL/);
     }
+  });
+
+  it('the pass check reaches the database only through its five fixed functions', () => {
+    const code = readFileSync(join(ADMIN, 'lib', 'services', 'analysis-passes.ts'), 'utf8');
+    const live = code.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*')).join('\n');
+    // One place talks to the database, and it can only call a function.
+    expect([...live.matchAll(/createAdminClient\(\)/g)].length).toBe(1);
+    expect(live).toContain('createAdminClient().rpc(fn, args)');
+    expect(live).not.toMatch(/\.from\s*\(|\.schema\s*\(|\.storage\b|\.auth\b|\bfetch\s*\(/);
+    const called = [...live.matchAll(/\bcall<[^>]*>\(\s*'([^']+)'/g)].map((m) => m[1]).sort();
+    expect(called).toEqual(['analysis_code_add', 'analysis_code_redeem', 'analysis_pass_check', 'analysis_pass_end', 'analysis_pass_renew']);
+    expect([...live.matchAll(/\bcall\s*(?:<[^>]*>)?\(/g)].length).toBe(called.length + 1); // + the helper itself
   });
 
   it('every query is one SELECT on the report views, with every value passed as a value', () => {

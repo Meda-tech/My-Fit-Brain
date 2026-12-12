@@ -1,11 +1,15 @@
 import type { z } from 'zod';
 
+import type { Caller } from '../auth';
+
 // The shape of one tool of the analysis connector. Every tool only READS: it takes a few plain inputs, runs our own
 // fixed queries on the report views and gives back a short answer in words and small tables.
 
 export interface ToolContext {
   /** The moment the question was asked. */
   now: Date;
+  /** The staff member who asks (their pass was checked just before). Every tool answers the same for everyone allowed. */
+  caller: Caller;
 }
 
 export interface AnalysisTool<S extends z.ZodObject = z.ZodObject> {

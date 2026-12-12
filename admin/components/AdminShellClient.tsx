@@ -24,9 +24,10 @@ import {
   UserX,
   Package,
   AlarmClock,
+  ChartColumn,
 } from 'lucide-react';
 import { StaffRole } from '../lib/types';
-import { ROLE_LABELS } from '../lib/roles';
+import { ROLE_LABELS, hasAnalysisByRole } from '../lib/roles';
 import { Card, Footer, Logo, cn } from './brand';
 import { NAVIGATE_EVENT } from './nav-signal';
 import { SIDEBAR_COOKIE } from './sidebar-cookie';
@@ -38,6 +39,8 @@ interface AdminShellClientProps {
   initialCollapsed: boolean;
   /** Is read-only mode on (Settings)? Every page shows the banner while it is. Arrives just after the page. */
   readOnly: Promise<boolean>;
+  /** May this staff member use the analysis connector (the "Analysis" menu item)? Arrives just after the page. */
+  analysis: Promise<boolean>;
   children: React.ReactNode;
 }
 
@@ -119,6 +122,7 @@ export function AdminShellClient({
   role,
   initialCollapsed,
   readOnly: readOnlyAnswer,
+  analysis: analysisAnswer,
   children,
 }: AdminShellClientProps) {
   const pathname = usePathname();
@@ -142,6 +146,21 @@ export function AdminShellClient({
       stale = true;
     };
   }, [readOnlyAnswer]);
+
+  // The Analysis menu item: known at once for super admins and analysts, else it follows each page's answer.
+  const [analysis, setAnalysis] = useState(hasAnalysisByRole(role));
+  useEffect(() => {
+    let stale = false;
+    analysisAnswer.then(
+      (allowed) => {
+        if (!stale) setAnalysis(allowed);
+      },
+      () => {}
+    );
+    return () => {
+      stale = true;
+    };
+  }, [analysisAnswer]);
 
   const toggleCollapsed = () => {
     const next = !collapsed;
@@ -228,12 +247,17 @@ export function AdminShellClient({
   const isCrmRole = role === 'crm';
   // The process coordinator has one page: Team follow-ups (who is late, read only).
   const isPcRole = role === 'pc';
-  const navItems = isPcRole
-    ? [{ href: '/follow-ups', label: 'Team follow-ups', icon: AlarmClock }]
+  // Analysis: the read-only connector for Claude (how to connect, your connections). The one page of an analyst.
+  const analysisItem = analysis ? [{ href: '/analysis', label: 'Analysis', icon: ChartColumn }] : [];
+  const navItems = role === 'analyst'
+    ? analysisItem
+    : isPcRole
+    ? [{ href: '/follow-ups', label: 'Team follow-ups', icon: AlarmClock }, ...analysisItem]
     : isCrmRole
     ? [
         { href: '/tasks', label: 'My tasks', icon: PhoneCall },
         { href: '/crm', label: 'CRM', icon: Package },
+        ...analysisItem,
       ]
     : [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -258,6 +282,7 @@ export function AdminShellClient({
     ...(isSuperAdmin ? [{ href: '/crm', label: 'CRM', icon: Package }] : []),
     // Team follow-ups: the process coordinator's page; super admins see it too.
     ...(isSuperAdmin ? [{ href: '/follow-ups', label: 'Team follow-ups', icon: AlarmClock }] : []),
+    ...analysisItem,
     // Counsellor availability and Team: super admins only.
     ...(isSuperAdmin
       ? [

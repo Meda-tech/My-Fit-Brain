@@ -17,6 +17,7 @@ import {
   toggleStatusAction,
   moveClientsAction,
   resetPasswordAction,
+  setAnalysisAccessAction,
   TeamActionState,
 } from './actions';
 import {
@@ -34,6 +35,8 @@ interface TeamListClientProps {
   initialTeam: Profile[];
   /** How many clients each coordinator, counsellor and CRM has. */
   clientCounts: Record<string, number>;
+  /** The team members whose Analysis access (the read-only connector for Claude) is switched on. */
+  analysisAccess: Record<string, { since: string; byName: string | null }>;
 }
 
 const requiredMark = (
@@ -42,13 +45,13 @@ const requiredMark = (
   </span>
 );
 
-// The Team list columns: name (flexible) · role · status · on wide screens three button slots.
-const TEAM_GRID = 'sm:grid-cols-[minmax(0,1fr)_11rem_8rem] sm:items-center sm:gap-x-6 2xl:grid-cols-[minmax(0,1fr)_11rem_8rem_28rem]';
+// The Team list columns: name (flexible) · role · status · on wide screens four button slots.
+const TEAM_GRID = 'sm:grid-cols-[minmax(0,1fr)_11rem_8rem] sm:items-center sm:gap-x-6 2xl:grid-cols-[minmax(0,1fr)_11rem_8rem_38rem]';
 
 const closeButtonClasses =
   'inline-flex items-center justify-center w-11 h-11 -mr-2 rounded-full text-ink-muted hover:bg-mist hover:text-teal transition-colors';
 
-export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProps) {
+export function TeamListClient({ initialTeam, clientCounts, analysisAccess }: TeamListClientProps) {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [resetModalId, setResetModalId] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
@@ -60,6 +63,8 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
   const [moveTo, setMoveTo] = useState('');
   const [moving, setMoving] = useState(false);
   const [clashes, setClashes] = useState<string[] | null>(null);
+  const [analysisFor, setAnalysisFor] = useState<Profile | null>(null);
+  const [savingAnalysis, setSavingAnalysis] = useState(false);
 
   const [state, formAction, isPending] = useActionState<TeamActionState | null, FormData>(
     async (prev, formData) => {
@@ -126,6 +131,27 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
     }
   };
 
+  const handleAnalysisAccess = async (member: Profile, on: boolean) => {
+    try {
+      setSavingAnalysis(true);
+      const res = await setAnalysisAccessAction(member.id, on);
+      if (!res.success) {
+        setToastMessage(null);
+        setErrorMessage(res.error || 'Analysis access could not be saved. Please try again.');
+      } else {
+        setErrorMessage(null);
+        setToastMessage(
+          on
+            ? `Analysis access is on for ${member.full_name}. They will find “Analysis” in their menu, with the steps to connect.`
+            : `Analysis access is off for ${member.full_name}. Their Claude is disconnected.`
+        );
+      }
+      setAnalysisFor(null);
+    } finally {
+      setSavingAnalysis(false);
+    }
+  };
+
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetModalId || !newPassword) return;
@@ -161,6 +187,7 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
             {clients} {clients === 1 ? 'client' : 'clients'}
           </span>
         )}
+        {analysisAccess[member.id] && <span className="mt-1 block text-[13px] font-medium text-teal">Analysis access</span>}
       </>
     );
   };
@@ -203,6 +230,22 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
           className="2xl:w-full"
         >
           Move clients
+        </Button>
+      ) : (
+        <span aria-hidden className="hidden 2xl:block" />
+      )}
+      {/* Analysts have it by their role; everyone else gets it here. */}
+      {member.role !== 'analyst' ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setErrorMessage(null);
+            setAnalysisFor(member);
+          }}
+          className="2xl:w-full"
+        >
+          Analysis access
         </Button>
       ) : (
         <span aria-hidden className="hidden 2xl:block" />
@@ -260,7 +303,7 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
 
       <PageHeader
         title="Team"
-        description="Create and manage coordinator, counsellor, CRM and process coordinator accounts and their access."
+        description="Create and manage coordinator, counsellor, CRM, process coordinator and analyst accounts and their access."
         actions={
           <Button variant="primary" onClick={() => setCreateModalOpen(true)}>
             <Plus size={18} strokeWidth={2} aria-hidden />
@@ -312,7 +355,7 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
                     <span className="sm:hidden">{statusPill(member)}</span>
                   </div>
                   <div className="hidden sm:block">{statusPill(member)}</div>
-                  <div className="flex flex-wrap items-center gap-2 sm:col-span-3 2xl:col-span-1 2xl:grid 2xl:grid-cols-3 [&>*]:whitespace-nowrap">
+                  <div className="flex flex-wrap items-center gap-2 sm:col-span-3 2xl:col-span-1 2xl:grid 2xl:grid-cols-4 [&>*]:whitespace-nowrap">
                     {renderActions(member)}
                   </div>
                 </li>
@@ -390,6 +433,7 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
                 </select>
                 <p className={helpTextClasses}>
                   Coordinators work on purchases and calls, counsellors on reports and presentations, CRM on started packages only.
+                  An analyst only asks Claude about the numbers (read only) and sees nothing else here.
                 </p>
               </div>
 
@@ -525,6 +569,52 @@ export function TeamListClient({ initialTeam, clientCounts }: TeamListClientProp
                 </div>
               </form>
             )}
+          </Card>
+        </div>
+      )}
+
+      {/* Analysis access Modal */}
+      {analysisFor && (
+        <div className="fixed inset-0 z-40 bg-night/40 flex items-center justify-center p-4">
+          <Card
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="analysis-access-title"
+            className="max-w-120 w-full max-h-[90dvh] overflow-y-auto p-6"
+          >
+            <h2 id="analysis-access-title" className="text-[22px] leading-[1.3] font-semibold text-teal mb-1">
+              Analysis access
+            </h2>
+            <p className="text-[14px] text-ink-muted mb-4">
+              {analysisFor.full_name} · {ROLE_LABELS[analysisFor.role]} ·{' '}
+              {analysisAccess[analysisFor.id]
+                ? `On since ${formatDate(analysisAccess[analysisFor.id].since)}${analysisAccess[analysisFor.id].byName ? ` (by ${analysisAccess[analysisFor.id].byName})` : ''}`
+                : 'Off'}
+            </p>
+            <p className="text-[14px] leading-5.5 text-ink-soft mb-3">
+              With analysis access, {analysisFor.full_name} can connect their own Claude and ask about the whole
+              business: every client’s name with the last 4 digits of the number, purchases, payments, calls, sessions and
+              the team’s work.
+            </p>
+            <p className="text-[14px] leading-5.5 text-ink-soft mb-4">
+              Read only. Never reports, answers, notes or full phone numbers.
+              {analysisAccess[analysisFor.id] ? ' Switching it off disconnects their Claude at once.' : ''}
+              {!analysisFor.is_active ? ' This team member is inactive: it works once they are active again.' : ''}
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+              <Button variant="secondary" onClick={() => setAnalysisFor(null)} disabled={savingAnalysis}>
+                Close
+              </Button>
+              {analysisAccess[analysisFor.id] ? (
+                <Button loading={savingAnalysis} loadingText="Switching off..." onClick={() => handleAnalysisAccess(analysisFor, false)}>
+                  Switch off
+                </Button>
+              ) : (
+                <Button loading={savingAnalysis} loadingText="Switching on..." onClick={() => handleAnalysisAccess(analysisFor, true)}>
+                  Switch on
+                </Button>
+              )}
+            </div>
           </Card>
         </div>
       )}

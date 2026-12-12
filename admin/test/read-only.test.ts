@@ -10,7 +10,7 @@ describe('read-only mode: who is blocked', () => {
   });
   it('a super admin is told to switch it off in Settings; the team to note it down', () => {
     expect(refusalFor('super_admin')).toBe(READ_ONLY_MESSAGE_SUPER_ADMIN);
-    for (const role of ['coordinator', 'counsellor', 'crm', 'pc']) expect(refusalFor(role)).toBe(READ_ONLY_MESSAGE);
+    for (const role of ['coordinator', 'counsellor', 'crm', 'pc', 'analyst']) expect(refusalFor(role)).toBe(READ_ONLY_MESSAGE);
   });
 });
 
@@ -29,6 +29,10 @@ const READS = new Set([
   'loadFollowPanelAction',
   // Settings: the switch itself (super admins only), the one save that works while read-only mode is on.
   'setReadOnlyAction',
+  // Analysis page: Disconnect ends a person's own connection of the analysis connector. A sign-out, not a change to
+  // the business data, so it works while read-only mode is on (owner's step 3, 2026-12-12). The Team switch
+  // (setAnalysisAccessAction) IS guarded.
+  'disconnectAnalysisAction',
 ]);
 
 function serverActionFiles(dir: string): string[] {

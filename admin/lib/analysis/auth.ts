@@ -1,40 +1,29 @@
-import { timingSafeEqual } from 'node:crypto';
-
-// Who may ask the analysis connector. No Next.js or database imports, so this runs before anything is read.
+// Who is asking the analysis connector.
 //
-// STEP 2 (owner, 2026-12-12): there is no sign-in yet. The only way in is a developer key, and only on a developer's
-// computer: a production build (Vercel, `next start`) refuses EVERY request, whatever key it carries. The real
-// sign-in (the admin login with an Allow screen, a pass per person) comes in step 3 and replaces this file's key.
+// Since step 3 (owner, 2026-12-12) every question carries a PASS: the person signed in to the staff portal from their
+// own Claude and pressed Allow (app/auth/analysis). The route (app/api/mcp/route.ts) asks the database about the pass
+// before the protocol or any data is touched, on every question, so Make inactive or Analysis access off works at
+// once. There is no developer key any more: a developer signs in like everyone else (scripts/analysis-ask.mjs).
+//
+// This folder (lib/analysis) holds the tools and their fixed queries; it never touches the apps' Supabase keys. The
+// pass check lives outside it, in lib/services/analysis-passes.ts.
 
-/** A developer key shorter than this is not accepted (so a short, guessable one can never open the door). */
-export const DEV_TOKEN_MIN = 40;
-
+/** The staff member behind a question. Tools get it to know who asks; it never changes what a tool may read. */
 export interface Caller {
-  /** Shown in the server log only. */
+  /** The connection (pass) the question came through. */
+  passId: string;
+  /** The staff member's profile id. */
+  id: string;
   name: string;
-  kind: 'developer';
+  /** super_admin, analyst, or another role with Analysis access switched on. */
+  role: string;
 }
 
-type Env = Record<string, string | undefined>;
-
-/** The developer key works only outside a production build. */
-export function devKeyAllowed(env: Env = process.env): boolean {
-  return env.NODE_ENV !== 'production' && env.VERCEL_ENV !== 'production';
-}
-
-/**
- * The caller behind `Authorization: Bearer <key>`, or null. Closed unless everything is right: not a production
- * build, a key of at least 40 characters set on the server, and the same key in the request (compared in constant
- * time).
- */
-export function callerOf(header: string | null, env: Env = process.env): Caller | null {
-  if (!devKeyAllowed(env)) return null;
-  const expected = env.ANALYSIS_DEV_TOKEN;
-  if (!expected || expected.length < DEV_TOKEN_MIN) return null;
-  const match = /^Bearer (\S+)$/.exec(header ?? '');
-  if (!match) return null;
-  const given = Buffer.from(match[1], 'utf8');
-  const wanted = Buffer.from(expected, 'utf8');
-  if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return null;
-  return { name: 'developer key', kind: 'developer' };
+/** The caller the route handed to the protocol library, read back when a server is built for the request. */
+export function callerIn(extra: Record<string, unknown> | undefined): Caller | null {
+  const caller = extra?.caller as Partial<Caller> | undefined;
+  if (!caller || typeof caller.passId !== 'string' || typeof caller.id !== 'string' || typeof caller.name !== 'string' || typeof caller.role !== 'string') {
+    return null;
+  }
+  return { passId: caller.passId, id: caller.id, name: caller.name, role: caller.role };
 }

@@ -1,0 +1,161 @@
+import type { Metadata } from 'next';
+import { CircleOff, PlugZap } from 'lucide-react';
+
+import { AdminShell } from '../../components/AdminShell';
+import { CopyButton } from '../../components/CopyButton';
+import { PageHeader } from '../../components/PageHeader';
+import { DisconnectButton } from '../../components/analysis/DisconnectButton';
+import { Card, Notice, Pill } from '../../components/brand';
+import { formatDateTime } from '../../components/payments/format';
+import { requireStaff } from '../../lib/auth';
+import { endedText, splitConnections } from '../../lib/connect/connections';
+import { addresses } from '../../lib/connect/oauth';
+import { ROLE_LABELS } from '../../lib/roles';
+import { listConnections, myAnalysisAccess, type Connection } from '../../lib/services/analysis-access';
+import { ADMIN_URL } from '../../lib/site';
+import { isStaffRole } from '../../lib/options';
+
+// Analysis: how to connect your own Claude to the read-only analysis connector, and your connections (a super admin
+// sees everyone's). Every staff member can open it; who may connect is decided by role or by the Team switch.
+
+export const dynamic = 'force-dynamic';
+export const metadata: Metadata = { title: 'My Fit Brain' };
+
+const ASK = ['How is this month going?', 'Is everyone calling on time this week?', 'Which tasks are late right now?'];
+
+function Step({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span aria-hidden className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-mist text-[14px] font-semibold text-teal">
+        {n}
+      </span>
+      <div className="min-w-0 flex-1 text-[15px] leading-6 text-ink-soft">{children}</div>
+    </li>
+  );
+}
+
+function roleText(role: string): string {
+  return isStaffRole(role) ? ROLE_LABELS[role] : role;
+}
+
+function ConnectionRow({ c, showPerson, now }: { c: Connection; showPerson: boolean; now: number }) {
+  const ended = endedText(c, now);
+  return (
+    <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <div className="min-w-0">
+        <p className="m-0 flex flex-wrap items-center gap-2 font-semibold text-ink">
+          <span>{showPerson ? c.personName : c.appName}</span>
+          {showPerson && <Pill className="whitespace-nowrap">{roleText(c.personRole)}</Pill>}
+          {showPerson && <span className="text-[14px] font-normal text-ink-muted">{c.appName}</span>}
+        </p>
+        <p className="m-0 mt-1 text-[14px] leading-5.5 text-ink-soft">
+          Connected {formatDateTime(c.connectedAt)} · {c.lastUsedAt ? `last used ${formatDateTime(c.lastUsedAt)}` : 'not used yet'}
+        </p>
+        {ended && (
+          <p className="m-0 mt-1 text-[14px] leading-5.5 text-ink-muted">
+            {ended}
+            {c.endedAt ? ` · ${formatDateTime(c.endedAt)}` : ''}
+          </p>
+        )}
+      </div>
+      {c.live && <DisconnectButton passId={c.id} who={showPerson ? c.personName : c.appName} />}
+    </li>
+  );
+}
+
+export default async function AnalysisPage() {
+  const { profile } = await requireStaff();
+  const superAdmin = profile.role === 'super_admin';
+  const [allowed, connections] = await Promise.all([myAnalysisAccess(), listConnections()]);
+  const address = addresses(ADMIN_URL).resource;
+  const now = new Date().getTime();
+  const { running, ended } = splitConnections(connections);
+
+  return (
+    <AdminShell fullName={profile.full_name} role={profile.role}>
+      <PageHeader
+        title="Analysis"
+        description="Ask your own Claude about My Fit Brain’s numbers: purchases, payments, calls, sessions and the team. Read only."
+      />
+
+      {!allowed && (
+        <Notice variant="info" icon={<CircleOff size={18} strokeWidth={2} />} className="mb-6">
+          You do not have analysis access. A super admin can switch it on for you in Admin → Team.
+        </Notice>
+      )}
+
+      <div className="grid max-w-280 gap-6 xl:grid-cols-2 xl:items-start">
+        {allowed && (
+          <Card className="p-5 sm:p-6">
+            <h2 className="m-0 text-[20px] font-medium leading-[1.3] text-ink">Connect your Claude</h2>
+            <ol className="mt-4 space-y-4">
+              <Step n={1}>
+                In Claude (claude.ai or the desktop app) open <span className="font-semibold text-ink">Settings → Connectors</span> and choose{' '}
+                <span className="font-semibold text-ink">Add custom connector</span>.
+              </Step>
+              <Step n={2}>
+                Name it <span className="font-semibold text-ink">My Fit Brain</span> and paste this address:
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <code className="min-w-0 flex-1 break-all rounded-input border border-sand bg-cream px-3 py-2.5 font-mono text-[14px] text-ink">{address}</code>
+                  <CopyButton text={address} label="Copy address" />
+                </div>
+              </Step>
+              <Step n={3}>
+                Press <span className="font-semibold text-ink">Connect</span>. Sign in with your staff email and password, then press{' '}
+                <span className="font-semibold text-ink">Allow</span>.
+              </Step>
+              <Step n={4}>
+                Ask Claude in plain words, for example:
+                <ul className="mt-1.5 space-y-1">
+                  {ASK.map((text) => (
+                    <li key={text} className="text-ink">
+                      “{text}”
+                    </li>
+                  ))}
+                </ul>
+              </Step>
+            </ol>
+            <p className="mb-0 mt-5 border-t border-sand pt-4 text-[14px] leading-5.5 text-ink-muted">
+              Claude sees a client as a name and the last 4 digits of the number. It never sees reports, answers or notes, and it cannot
+              change anything. On a Claude Team plan, the plan’s owner adds the connector once; everyone then presses Connect.
+            </p>
+          </Card>
+        )}
+
+        <Card className="overflow-hidden">
+          <div className="border-b border-sand p-4 sm:p-5">
+            <h2 className="m-0 text-[20px] font-medium leading-[1.3] text-ink">{superAdmin ? 'Who is connected' : 'Your connections'}</h2>
+            <p className="m-0 mt-1 text-[14px] text-ink-muted">
+              {running.length === 0 ? 'Nobody is connected right now.' : `${running.length} ${running.length === 1 ? 'connection' : 'connections'} working now.`}
+              {superAdmin ? ' Who may connect is set in Team (Analysis access).' : ''}
+            </p>
+          </div>
+          {running.length === 0 ? (
+            <div className="p-8 text-center">
+              <PlugZap size={36} strokeWidth={2} className="mx-auto mb-2 text-teal" aria-hidden />
+              <p className="m-0 text-[15px] text-ink-soft">{allowed ? 'Connect your Claude with the steps on this page.' : 'No connection.'}</p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-sand">
+              {running.map((c) => (
+                <ConnectionRow key={c.id} c={c} showPerson={superAdmin} now={now} />
+              ))}
+            </ul>
+          )}
+          {ended.length > 0 && (
+            <details className="border-t border-sand">
+              <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[14px] font-medium text-teal sm:px-5">
+                Ended connections ({ended.length})
+              </summary>
+              <ul className="divide-y divide-sand border-t border-sand">
+                {ended.map((c) => (
+                  <ConnectionRow key={c.id} c={c} showPerson={superAdmin} now={now} />
+                ))}
+              </ul>
+            </details>
+          )}
+        </Card>
+      </div>
+    </AdminShell>
+  );
+}
