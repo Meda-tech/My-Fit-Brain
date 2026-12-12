@@ -99,6 +99,17 @@ token table).
      `docs/tasks/50-analysis-mcp-research.md`); pasting it earlier is harmless.
    - The login cannot log in until its password is set by hand, at that go-live:
      `ALTER ROLE mcp_reader WITH LOGIN PASSWORD '<a long random password>';` (do not save that query anywhere).
+2. `20261212100000_analysis_signin.sql` — step 3 of the analysis connector: the sign-in. The new staff role
+   **Analyst**; who may use the connector (`analysis_access`, the Team switch); sign-in codes and passes
+   (`analysis_codes`, `analysis_passes`; fingerprints only, never a code or pass itself); their functions; eight
+   "not for an analyst" access rules next to the existing ones. **Removes nothing; no existing table, function or
+   access rule is changed.** It replaces the allowed-values list of `profiles.role` with a WIDER one (+ `analyst`;
+   standing permission; no row changed). On staging since 2026-12-12 (checks 22 of 22 true, behaviour test 94 of 94
+   true). After pasting, run `docs/tasks/51-analysis-signin-verify.sql` (every row must say true), and
+   `docs/tasks/49-access-rules-verify.sql` (5 rows true).
+   - Paste it BEFORE the admin app with step 3 goes live (the Team page and the menu read the new table and
+     functions). Like file 1, production needs it only when the connector goes live (step 5).
+   - `docs/tasks/37-package-part-payments-crm-verify.sql` now knows the role `analyst` (its list of known roles).
 
 (`20261211000000_access_rules_once_per_query.sql` went live on 2026-12-11, 12:10 pm IST: row 60 above.)
 

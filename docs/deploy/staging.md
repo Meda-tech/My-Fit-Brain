@@ -48,9 +48,13 @@ For the analysis connector (read-only MCP) on a developer's computer:
 powershell -File supabase/staging-mcp-login.ps1          # staging only: a new password for the read-only login mcp_reader
 ```
 
-It writes `ANALYSIS_DB_URL` and `ANALYSIS_DEV_TOKEN` into `admin/.env.development.local` (git-ignored, read by
-`next dev` only), prints nothing secret, and tries the login. Run it again for a new password; restart
-`npm run dev:admin` afterwards. Then `node admin/scripts/analysis-ask.mjs` asks the connector.
+It writes `ANALYSIS_DB_URL` into `admin/.env.development.local` (git-ignored, read by `next dev` only), prints
+nothing secret, and tries the login. Run it again for a new password; restart `npm run dev:admin` afterwards.
+
+Then `node admin/scripts/analysis-ask.mjs` asks the connector. There is no key that skips the sign-in: the script
+signs in as a fake staging login (default `analyst@example.com`, or `--as=superadmin@example.com`; the login must
+have the password `STAGING_STAFF_PASSWORD`), goes through the real Allow screen and asks with the pass it gets.
+`--fresh` signs in again, `--renew` renews the pass first, `--cancel` presses Cancel.
 
 ## Fake test data
 
@@ -58,6 +62,8 @@ It writes `ANALYSIS_DB_URL` and `ANALYSIS_DEV_TOKEN` into `admin/.env.developmen
 |---|---|
 | `superadmin@example.com`, `coordinator@example.com`, `counsellor@example.com` (also `coordinator2@`, `counsellor2@`) | Admin app, password = `STAGING_STAFF_PASSWORD` in `supabase/.env.db` |
 | `crm@example.com`, `crm2@example.com` (role CRM, since 2026-11-25) | Admin app, same password. Added by `supabase/staging/staging-add-crm-logins.sql` |
+| `pc@example.com` (role Process Coordinator, since 2026-12-03) | Admin app, same password. Added by `supabase/staging/staging-add-pc-login.sql` |
+| `analyst@example.com` (role Analyst, since 2026-12-12) | Admin app, same password: one page, Analysis; may always use the analysis connector. Added by `supabase/staging/staging-add-analyst-login.sql` |
 | Riya, Sana, Tara, Uma, Veda, Zoya Test `+91 99999 00061` … `00066` | at the Package call stage (paid IA, completed, presentation done), for package part payments and the CRM page. Added by `supabase/staging/staging-part-payments-setup.sql` |
 | Asha Test `+91 99999 00001` | paid IA, not started (Home shows Start) |
 | Rahul Test `+91 99999 00002` | one failed MA payment, one offline UPI MA payment (paid, not started) |

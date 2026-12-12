@@ -230,8 +230,8 @@ SQL (additive only, staging first, owner pastes on production):
 - if the new role is chosen: a wider allowed-values list for `profiles.role` (standing permission) and "not this
   role" rules next to the existing ones, exactly as was done for the PC role.
 
-New settings (admin, server only): the read-only login's connection string (`ANALYSIS_DB_URL`); until the sign-in of
-step 3 exists, a developer key that works under `next dev` only (`ANALYSIS_DEV_TOKEN`).
+New settings (admin, server only): the read-only login's connection string (`ANALYSIS_DB_URL`). (Step 2 also had a
+developer key, `ANALYSIS_DEV_TOKEN`, under `next dev` only; step 3 removed it: everyone signs in.)
 
 Files on the "do not touch" list: none need changing. The login page gets one small change (return to the Allow
 screen after signing in); `lib/auth.ts`, the Supabase helpers and existing rules stay as they are.
@@ -267,8 +267,8 @@ screen after signing in); `lib/auth.ts`, the Supabase helpers and existing rules
    (see "Step 1: what was built" below).
 2. The server and the first tools (guide, staff, overview, call report, open tasks, purchases). **Done on staging,
    2026-12-12** (see "Step 2: what was built" below).
-3. Sign-in: the Allow screen, passes (with the connector's three tables), Analysis access in Settings and per person
-   in Team, the new role in Team.
+3. Sign-in: the Allow screen, passes (with the connector's own tables), Analysis access per person in Team, the new
+   Analyst role in Team. **Done on staging, 2026-12-12** (see "Step 3: what was built" below).
 4. The remaining tools, tests, usage log.
 5. Real Claude against staging data; the owner tests; then production SQL, the new setting, and the seniors connect.
 
@@ -429,3 +429,149 @@ in the same stages, 23 open tasks).
   view: who a counsellor's clients are is not in the views yet); the usage log.
 - Step 5: on Vercel, `ANALYSIS_DB_URL` for production's `mcp_reader` (password set by the owner by hand); never
   `ANALYSIS_DEV_TOKEN`.
+
+(Since step 3 the developer key and the "production build refuses everyone" rule described in this section are gone:
+see the next section. Lock 5 above now reads: nobody gets in without a pass from the sign-in.)
+
+## 15. Step 3: what was built (staging, 2026-12-12)
+
+The sign-in. A person adds the connector's address in their own Claude, signs in to the staff portal as always,
+presses **Allow**, and Claude gets a pass that works only at the connector. **One SQL file**; admin app only; the
+client app is not changed.
+
+**Who may use the connector**
+
+- **Super admins** and the new role **Analyst**: always.
+- **Anyone else on the team** (coordinator, counsellor, CRM, process coordinator): only when a super admin switches
+  **Analysis access** on for that person in Admin → Team. They keep their role and their pages; the switch adds the
+  connector only. Through Claude they then see the WHOLE business (every client as a name + last 4 digits, purchases,
+  payments, calls, sessions, the team), not only their own clients: the dialog says so before the switch.
+- The person must be an active staff member. **Make inactive, or the switch off = Claude is cut off at the next
+  question** (checked on every question, not once an hour).
+
+**The Analyst role** (Admin → Team → Add team member → Analyst): for a senior who should not work in the staff
+portal. One menu item, **Analysis**; every other page sends them there. In the database an analyst login reads no
+client record, assessment, answer, result, alert, conclusion or questionnaire (eight "not this role" rules, as for
+the PC role) and no access rule gives it purchases, payments, calls or sessions. They see the numbers only through
+Claude.
+
+**What a person does (the Analysis page shows these steps and the address with a Copy button)**
+
+1. In Claude: Settings → Connectors → Add custom connector → name "My Fit Brain", address
+   `https://admin.myfitbrain.app/api/mcp`.
+2. Press Connect. The browser opens the staff portal: sign in (if not signed in already), then the **Allow screen**:
+   "Allow Claude to read My Fit Brain's numbers?", who is signed in, what Claude will read and never read, **Allow** /
+   Cancel.
+3. Ask Claude in plain words.
+
+**Screens**
+
+| Where | What |
+|---|---|
+| `/auth/analysis` (the Allow screen) | Opened by Claude. Not signed in → the login page, then back. No analysis access → says so ("A super admin can switch it on for you in Admin → Team") with one button back to Claude. An app we do not know → "This sign-in link cannot be used", and the person is sent nowhere |
+| **Analysis** (`/analysis`, menu; everyone who may use the connector, and every analyst) | The steps to connect, the address, example questions; **Your connections** (a super admin: **Who is connected**, everyone's) with connected / last used times and **Disconnect**; ended connections collapsed, each with the reason in plain words |
+| Team | A new button **Analysis access** per person (not for analysts): the dialog explains what the person will be able to ask, shows who switched it on and when, **Switch on** / **Switch off**. "Analysis access" shows under the person's name while it is on. Add team member has the role Analyst |
+
+**How the sign-in works** (standard OAuth 2.1 for a public app, written by us: the MCP library ships no sign-in server)
+
+| Address | What it does |
+|---|---|
+| `/.well-known/oauth-protected-resource` (+ `/api/mcp`), `/.well-known/oauth-authorization-server` | "Sign in at the staff portal; this is how." Addresses only, public |
+| `POST /api/mcp` without a good pass | 401 with the note that tells Claude where to sign in |
+| `/auth/analysis` + `POST /auth/analysis/allow` | The Allow screen and its two buttons. Allow makes a **code** (5 minutes, one use) and sends the browser back to the app |
+| `POST /api/oauth/token` | The app turns the code into a **pass** (1 hour) and a **renewal key** (30 days, replaced at every renewal) |
+
+- **A closed list of apps** (`admin/lib/connect/apps.ts`). No app can register itself. An app is let in by where the
+  code is sent back to: Claude = exactly `https://claude.ai/api/mcp/auth_callback` (or the same on claude.com).
+  Claude Code and the developer test script are allowed only under `next dev` on a developer's computer.
+- **PKCE (S256) is required**: a code is useless to anyone but the app that started the sign-in.
+- **Nothing secret is stored.** The database keeps only fingerprints (SHA-256) of codes, passes and renewal keys.
+- **A pass works only at the connector.** It is not a staff session: it opens no page of the staff portal and no
+  Supabase data. The tools still read only through the read-only login `mcp_reader`.
+- **Renewal**: Claude renews by itself. The old renewal key works for 2 more minutes (a retry after a lost answer),
+  then using it again ends the connection for safety. A code used twice ends the pass it made.
+- **The Allow button** only works from our own page (the browser's Origin is checked; the staff session cookie is not
+  sent from another site either).
+
+**Database** (migration `20261212100000_analysis_signin.sql`, checks `docs/tasks/51-analysis-signin-verify.sql`,
+behaviour test `supabase/staging/staging-test-analysis-signin.sql`, rolled back). Additive: nothing existing is
+changed or removed.
+
+- **Wider allowed-values list** (standing permission): `profiles.role` + `analyst`. No row changed.
+- `analysis_access` (the Team switch: who, since when, switched on by; ended when switched off; never deleted),
+  `analysis_passes` (one row per connection: person, app, fingerprints, times, why it ended), `analysis_codes`
+  (sign-in codes: used once). All with access rules; codes and passes have NO read rule at all: only the functions
+  below touch them.
+- Eight rules `<table>_not_analyst` next to the existing ones (same tables as for the PC role).
+- Functions, server only: `analysis_may_use`, `analysis_access_set` (active super admin only; switching off ends
+  that person's passes), `analysis_code_add`, `analysis_code_redeem`, `analysis_pass_renew`,
+  `analysis_pass_check` (every question), `analysis_pass_end` (Disconnect: your own, a super admin anyone's). For a
+  signed-in staff member: `analysis_my_access()`, `analysis_connections()` (own; a super admin all; never a
+  fingerprint).
+- The schema `analysis` and the login `mcp_reader` of step 1 are not touched; `mcp_reader` gets nothing new.
+
+**Where things are** (admin app)
+
+| File | What it is |
+|---|---|
+| `lib/connect/apps.ts` | The closed list of apps |
+| `lib/connect/oauth.ts` | The sign-in rules as plain functions: the addresses, what a request must carry, codes and passes, PKCE |
+| `lib/connect/paths.ts`, `connections.ts` | The addresses inside the portal; where the login page may return to (only the Allow screen); plain words for an ended connection |
+| `lib/services/analysis-passes.ts` | Makes codes and passes and asks the database about them: five fixed functions, nothing else (a test checks it) |
+| `lib/services/analysis-access.ts` | My access, the connections list, Disconnect, the Team switch |
+| `app/auth/analysis/`, `app/api/oauth/token/`, `app/.well-known/` | The Allow screen, its buttons, the exchange, the notes |
+| `app/analysis/`, `components/analysis/DisconnectButton.tsx` | The Analysis page |
+| `app/api/mcp/route.ts`, `lib/analysis/auth.ts` | The pass check before every question; who is asking is handed to the tools (`ToolContext.caller`) |
+
+Changed: `lib/options.ts` and `lib/roles.ts` (the role, `limitedHome()`), the shell's menu, the login page (returns
+to the Allow screen when it came from there, never to any other address), Team (button, dialog, role).
+
+**Gone: the developer key.** `ANALYSIS_DEV_TOKEN` is read by nothing; there is no way in without the sign-in, on any
+build. A developer uses `node admin/scripts/analysis-ask.mjs`, which signs in like Claude does (as a fake staging
+login, through the real Allow screen).
+
+**Read-only mode.** The Team switch is a save and is refused while Read-only mode is on. **Disconnect is not**: it
+is a sign-out, not business data, and must work at any time. Signing in and renewing keep working too (they are the
+connector's own records; the connector itself can only read).
+
+**Tested.**
+
+- Database: check 51, 22 of 22 true; behaviour test, 94 of 94 true (who may use; the switch and who may switch it;
+  a code works once, only with the right PKCE secret, app, return address and within 5 minutes; renewal, the
+  2-minute grace, reuse ends the pass; Make inactive and switch off stop a pass at once; Disconnect; an analyst login
+  reads no client data; nobody reads the codes and passes tables; nothing can be deleted). Checks 30, 37, 45, 47,
+  49 and 50 still all true (in check 37 the list of known roles got `analyst`).
+- App: `admin/test/analysis-signin.test.ts` (37: the apps list, sign-in requests, the Allow buttons, the exchange,
+  the login return, the role) and `admin/test/analysis-connector.test.ts` (38: the pass check, a real MCP client in
+  both protocol versions, the locks). 309 tests in all; lint and build pass.
+- End to end on staging through `next dev`, with the real pages and the real database: analyst and super admin sign
+  in, Allow, ask, renew; Cancel; a coordinator without the switch gets no code; switched on → connects; the same
+  code twice → refused and its pass ends; wrong PKCE secret → refused; Disconnect and switch off stop a running
+  pass at once; an analyst is sent to Analysis from every other page. **Not tested yet: the real Claude app** (it
+  needs a public address; step 5).
+
+**How to try it** (a developer's computer, staging data): `npm run dev:admin`, then
+
+- `node admin/scripts/analysis-ask.mjs` (signs in as analyst@example.com and lists the tools),
+  `node admin/scripts/analysis-ask.mjs get_overview period=this_month`,
+  `node admin/scripts/analysis-ask.mjs --as=superadmin@example.com list_staff`, `--renew`, `--cancel`, `--fresh`;
+- in the browser at `http://localhost:3001`: Team → Analysis access; Analysis; and the Allow screen itself at
+  `http://localhost:3001/auth/analysis?response_type=code&client_id=mfb-dev&redirect_uri=http://127.0.0.1:8976/callback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=test`
+  (after Allow the browser goes to an address on your own computer where nothing answers: that is expected; the code
+  is in the address bar).
+
+**Decided while building, to confirm with the owner.**
+
+1. The list of connections is on the new Analysis page, not in Settings (everyone sees their own there).
+2. The usage log (who asked what, when) moves to step 4, with the rest of the tools.
+3. Claude Code (the developer tool) can connect only on a developer's computer, not in production.
+4. A staff member with the switch sees the whole business through Claude, not only their own clients.
+
+**Left for the later steps.**
+
+- Step 4: the other 18 tools, the usage log, and the points listed at the end of section 14.
+- Step 5: the real Claude app against a public staging address; then production: this SQL file and step 1's,
+  `ANALYSIS_DB_URL` on Vercel, `NEXT_PUBLIC_ADMIN_URL` must be the live address (it is the connector's address and
+  the pass's lock). How exactly Claude names itself when it signs in is not in its documentation; the list accepts
+  any Claude name with Claude's exact return address, and step 5 confirms it with the real app. Open: Anthropic on
+  the Privacy page; which Claude plan the seniors use; ChatGPT.

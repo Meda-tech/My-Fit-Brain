@@ -964,7 +964,9 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   Actions that only read are listed in `admin/test/read-only.test.ts`, which fails for any new save action without
   the guard. The client app, Razorpay payments and the webhook, and the automatic calls (triggers, `calls_sync()`) are
   not affected. (The migration's comments still say super admins may change data: written before this decision; the
-  database part is the same either way.)
+  database part is the same either way.) One more action is not guarded, on purpose: **Disconnect** on the Analysis
+  page (`disconnectAnalysisAction`; a sign-out of the analysis connector, not business data). The connector's sign-in
+  and renewals keep working too; the Team switch **Analysis access** is a save and is refused.
 
 ### Analysis connector (read-only MCP), step 1: report views (owner, 2026-12-12; staging only so far)
 
@@ -999,22 +1001,19 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
 - **Never give the connector a tool that runs SQL written by the AI.** It runs only our fixed queries. Supabase
   leaves a few things open to every database login (`pg_net` web calls and its tables, a few old functions such as
   `link_client_phone`), which cannot be closed for one login only.
-- Next: step 3 (sign-in with an Allow screen, **Analysis access** per person in Team, a read-only Analyst role, the
-  connector's own three tables), step 4 (remaining tools, usage log), step 5 (real Claude on staging, then
-  production). Each waits for the owner.
+- Next: step 4 (remaining tools, usage log), step 5 (real Claude on staging, then production). Each waits for the
+  owner. (Steps 2 and 3 are below.)
 
 ### Analysis connector, step 2: the server and the first six tools (owner, 2026-12-12; staging / local only)
 
 - What was built: `docs/tasks/50-analysis-mcp-research.md` section 14. Admin app only; **no SQL file**. The only
   database action: the STAGING login `mcp_reader` got a password (`supabase/staging-mcp-login.ps1`, staging only;
-  it also writes the two settings below into `admin/.env.development.local`; rerun it for a new password).
+  it also writes `ANALYSIS_DB_URL` into `admin/.env.development.local`; rerun it for a new password).
 - **Address**: `POST /api/mcp` (`admin/app/api/mcp/route.ts`), the MCP protocol with `@modelcontextprotocol/server`
   2.x (`createMcpHandler`; a fresh server per request, nothing kept between two questions; serves the 2026-07-28
-  standard and the older one). Who may ask is decided FIRST (`lib/analysis/auth.ts`), before the protocol or the
-  database is touched.
-- **Step 2 has no sign-in**: only a developer key (`ANALYSIS_DEV_TOKEN`, 40+ characters) and only under `next dev`.
-  **A production build refuses every request** (`devKeyAllowed()`), so nothing is open on Vercel. Step 3 replaces
-  the key with the real sign-in. Never set `ANALYSIS_DEV_TOKEN` on Vercel.
+  standard and the older one). Who may ask is decided FIRST, before the protocol or the database is touched: since
+  step 3 by the pass of the sign-in (below). Step 2's developer key (`ANALYSIS_DEV_TOKEN`, `devKeyAllowed()`) is
+  gone; nothing reads that setting.
 - **Database**: `lib/analysis/db.ts` connects with the `postgres` driver as `mcp_reader` through the shared pooler,
   port 6543 (`ANALYSIS_DB_URL`; `prepare: false`), every question in ONE read-only transaction (`read()`). It refuses
   any address that does not sign in as `mcp_reader` (`isReaderAddress()`) and never uses the apps' Supabase keys or
@@ -1037,13 +1036,74 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   in the period, by `response`; made = attempts in the period under `made_by`. On time = called on time ÷ (on time
   + late + never called + overdue); `closed_before_due` needs no call; `no_call_due` is left out everywhere.
 - **Tests**: `admin/test/analysis.test.ts` (dates, words, answers) and `admin/test/analysis-connector.test.ts` (the
-  key; a real MCP client (`@modelcontextprotocol/client`, dev dependency) against the route in both protocol
+  pass check; a real MCP client (`@modelcontextprotocol/client`, dev dependency) against the route in both protocol
   versions; and the locks: it reads the connector's code and fails when a query is not one `SELECT` on the 17
   views, names another schema, calls a function outside a short list, is built from text (`sql.unsafe`, `sql(…)`),
   or holds more than a plain value in a `${…}`). A new view or function a tool reads must be added to that test's
   lists.
 - **Try it** (staging data): `npm run dev:admin`, then `node admin/scripts/analysis-ask.mjs` (lists the tools) or
-  `node admin/scripts/analysis-ask.mjs get_call_report "staff=Test Coordinator" period=all_time`.
+  `node admin/scripts/analysis-ask.mjs get_call_report "staff=Test Coordinator" period=all_time`. The script signs in
+  like Claude does (step 3).
+
+### Analysis connector, step 3: the sign-in (owner, 2026-12-12; staging / local only)
+
+- What was built: `docs/tasks/50-analysis-mcp-research.md` section 15. Migration `20261212100000_analysis_signin.sql`,
+  checks `docs/tasks/51-analysis-signin-verify.sql` (22 rows), behaviour test
+  `supabase/staging/staging-test-analysis-signin.sql` (94 rows, rolled back). Wider allowed values (standing
+  permission): `profiles.role` + `analyst`. Additive; no existing rule dropped or changed. The client app is not
+  changed. Not on production yet.
+- **Who may use the connector** (`analysis_may_use()`): an ACTIVE staff member who is a **super admin** or an
+  **analyst**, or anyone else on the team with **Analysis access** switched on by a super admin (Admin → Team, button
+  "Analysis access"; `analysis_access`, one open row per person, ended on switch off, never deleted;
+  `analysis_access_set()`). With the switch a coordinator, counsellor, CRM or PC keeps their role and pages, and sees
+  the WHOLE business through Claude (the dialog says so). Checked on every question: Make inactive or switch off =
+  cut off at once.
+- **Analyst role** (`analyst`, "Analyst"; Team: add, reset password, Make inactive; no clients). One menu item,
+  **Analysis**; every other page sends them to `/analysis` (`isAnalyst()`, `ANALYST_HOME`, `limitedHome()`;
+  `hasAnalysisByRole()`). In the database an analyst login reads no client data: RESTRICTIVE rules
+  `<table>_not_analyst` (`analyst_login()`) on the same eight tables as the PC role; no rule gives purchases,
+  payments, calls or sessions. They see numbers only through Claude.
+- **The sign-in is OAuth 2.1 for a public app, written by us** (`admin/lib/connect/`; no library, no app secret):
+  - `/.well-known/oauth-protected-resource` (+ `/api/mcp`) and `/.well-known/oauth-authorization-server`: addresses
+    only. **No registration address**: apps cannot add themselves.
+  - `POST /api/mcp` without a good pass → 401 with `WWW-Authenticate: Bearer resource_metadata="…"`
+    (`challengeHeader()`); when the check itself cannot run → 503, never "bad pass".
+  - **Allow screen** `/auth/analysis` (under `/auth`, which the session proxy lets through; the page asks for the
+    sign-in itself and the login page comes back to it: `afterLogin()` follows ONLY a `next` that starts with
+    `/auth/analysis?`). Its two buttons are a plain form to `POST /auth/analysis/allow`, which accepts a post only
+    from our own page (Origin), checks the request again, and for Allow makes a code and sends the browser back.
+  - `POST /api/oauth/token`: code → pass, and renewal. Form only, 8 KB at most.
+  - **Closed list of apps** (`lib/connect/apps.ts`, `appFor()`): an app is known by its EXACT return address. Claude
+    = `https://claude.ai/api/mcp/auth_callback` (or claude.com) with a Claude client id (an https address on
+    claude.ai / claude.com, or the typed id `my-fit-brain-analysis`). Claude Code and the test client `mfb-dev`
+    (loopback return address) exist only under `next dev` (`devAppsAllowed()`). Adding an app = one entry there,
+    with its exact return address; never a pattern.
+  - **PKCE S256 required**; code 5 minutes, one use; pass 1 hour; renewal key 30 days, replaced on every renewal, the
+    previous one good for 2 more minutes, then reuse ends the connection; a code used twice ends its pass. The
+    database keeps only SHA-256 fingerprints (`fingerprint()`), never a code, pass or key.
+  - A pass is NOT a staff session: it works only at `/api/mcp`, and the tools still read only as `mcp_reader`.
+- **Database**: `analysis_codes` and `analysis_passes` have RLS on and NO rule (nobody reads them through the API);
+  only the functions touch them: `analysis_code_add`, `analysis_code_redeem`, `analysis_pass_renew`,
+  `analysis_pass_check`, `analysis_pass_end` (service role; `lib/services/analysis-passes.ts` calls these five and
+  nothing else, a test checks it). For a signed-in staff member: `analysis_my_access()`, `analysis_connections()`
+  (own; a super admin all; no fingerprints). `lib/services/analysis-access.ts`: my access, connections, Disconnect,
+  the Team switch (super admin checked in the service and again in the database).
+- **Analysis page** (`/analysis`, menu item "Analysis" for whoever may use the connector; the shell gets the answer
+  as a promise, like the read-only banner): the steps to connect, the address (`ADMIN_URL` + `/api/mcp`) with Copy,
+  "Your connections" / "Who is connected" (super admins) with **Disconnect** (own; a super admin anyone's), ended
+  connections collapsed with the reason in plain words (`endedText()`).
+- **The tools know who asks** (`ToolContext.caller`: pass, profile id, name, role). It never changes what a tool
+  may read; step 4 uses it for the usage log.
+- `NEXT_PUBLIC_ADMIN_URL` is the connector's address and the lock of every pass (`resource`): it must be the live
+  address on Vercel.
+- **Tests**: `admin/test/analysis-signin.test.ts` (apps list, requests, Allow buttons, exchange, login return, role),
+  `admin/test/analysis-connector.test.ts` (pass check, both protocol versions, locks). The real Claude app is tried
+  in step 5 (how Claude names itself at sign-in is not documented; the return address is the lock).
+- Staging: fake analyst login `analyst@example.com` (`supabase/staging/staging-add-analyst-login.sql`).
+  `node admin/scripts/analysis-ask.mjs` signs in as a fake staging login through the real Allow screen
+  (`--as=<email>`, `--fresh`, `--renew`, `--cancel`).
+- Next: step 4 (remaining 18 tools, the usage log with its table), step 5 (real Claude on a public staging address,
+  then production). Each waits for the owner.
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
@@ -1326,12 +1386,14 @@ so copy the master file there before using a new combination.
   `(SELECT public.get_current_staff_profile_id())`, `(SELECT auth.uid())`, never the bare call (the bare call runs
   for every row). `docs/tasks/49-access-rules-verify.sql` row 1 fails for any rule written the old way: run it
   after every migration that adds a rule.
-- Roles: `super_admin`, `coordinator`, `counsellor`, `crm` (since 20261124000000), `pc` (since 20261203100000).
-  Counsellor-only data (answers, results) lives in tables clients and coordinators cannot read (`can_view_reports()`);
-  a CRM or PC login reads none of it.
+- Roles: `super_admin`, `coordinator`, `counsellor`, `crm` (since 20261124000000), `pc` (since 20261203100000),
+  `analyst` (since 20261212100000). Counsellor-only data (answers, results) lives in tables clients and coordinators
+  cannot read (`can_view_reports()`); a CRM, PC or analyst login reads none of it.
 - Never trust client metadata for authorisation; check `profiles` / `clients` by `auth.uid()`.
 - The schema `analysis` and the login `mcp_reader` belong to the analysis connector (see "Analysis connector"):
-  views only, no tables, no access rules; grant `mcp_reader` nothing outside that schema.
+  views only, no tables, no access rules; grant `mcp_reader` nothing outside that schema. The connector's sign-in
+  tables (`analysis_access`, `analysis_codes`, `analysis_passes`) are in `public`, reached only through their
+  functions; never give `mcp_reader` or a browser login a way to read codes or passes.
 
 ## Do not touch without an explicit task
 
@@ -1524,11 +1586,13 @@ existing migrations, `.env*` files.
   screen; the side panel of the other pages slides like the Payments sheet. Admin app only; **no SQL**. Tested on
   staging with the fake logins.
 - **In progress: the read-only analysis connector (MCP)** (branches `step-analysis-mcp` (research) →
-  `step-analysis-views` (step 1) → `step-analysis-server` (step 2); not merged, not pushed). Research
+  `step-analysis-views` (step 1) → `step-analysis-server` (step 2) → `step-analysis-signin` (step 3); not merged,
+  not pushed). Research
   (`docs/tasks/50-analysis-mcp-research.md`) and step 1, the report views and the read-only database login, on
   STAGING since 2026-12-12: `20261212000000_analysis_views.sql`, check 50 all true (28/28), behaviour test 36/36.
   Waiting in `docs/deploy/production-log.md`; production needs it only when the connector goes live. Step 2
   (2026-12-12): the server at `/api/mcp` and the first six tools, tried on staging data through `next dev`; no SQL
-  file; closed on every production build until the sign-in exists. Steps 3–5 wait for the owner. See "Analysis
-  connector".
+  file. Step 3 (2026-12-12): the sign-in (Allow screen, passes, Analysis access per person in Team, the Analyst role,
+  the Analysis page) on STAGING: `20261212100000_analysis_signin.sql`, check 51 all true (22/22), behaviour test
+  94/94; waiting in `docs/deploy/production-log.md`. Steps 4–5 wait for the owner. See "Analysis connector".
 - Next: Task 07 — polish.
