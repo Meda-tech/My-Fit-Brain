@@ -18,9 +18,12 @@ select 'its sessions start read only, with a time limit',
                                   'idle_in_transaction_session_timeout=30s', 'search_path=analysis']
         from pg_roles where rolname = 'mcp_reader')
 union all
-select 'the login reads the 17 report views',
-       (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = 'analysis' and has_table_privilege('mcp_reader', c.oid, 'select')) = 17
+select 'the login reads the 17 report views (and client_counsellors, once 20261212200000 has run), nothing else in analysis',
+       not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                   where n.nspname = 'analysis' and has_table_privilege('mcp_reader', c.oid, 'select')
+                     and c.relname not in ('staff', 'questionnaires', 'people', 'clients', 'purchases', 'stages', 'assessment_payments',
+                                           'package_payments', 'calls', 'call_attempts', 'call_events', 'presentations', 'packages',
+                                           'sessions', 'open_tasks', 'under_18_stops', 'settings', 'client_counsellors'))
        and (select bool_and(has_table_privilege('mcp_reader', 'analysis.' || v, 'select'))
             from unnest(array['staff', 'questionnaires', 'people', 'clients', 'purchases', 'stages', 'assessment_payments',
                               'package_payments', 'calls', 'call_attempts', 'call_events', 'presentations', 'packages',

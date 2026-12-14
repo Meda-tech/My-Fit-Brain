@@ -136,7 +136,7 @@ union all
 select 'an ended pass says why, a running one does not',
        not exists (select 1 from public.analysis_passes where (ended_at is null) <> (ended_reason is null))
 union all
-select 'the report views of step 1 are untouched: 17 views, and none reads the sign-in tables',
-       (select count(*) = 17 from pg_views where schemaname = 'analysis' and viewname not like '\_%')
+select 'the report views of step 1 are untouched: 17 views (18 once 20261212200000 has run), and none reads the sign-in tables',
+       (select count(*) filter (where viewname <> 'client_counsellors') = 17 from pg_views where schemaname = 'analysis' and viewname not like '\_%')
        and not exists (select 1 from pg_views where schemaname = 'analysis'
                        and (definition like '%analysis_passes%' or definition like '%analysis_codes%' or definition like '%analysis_access%'));
