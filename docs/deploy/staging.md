@@ -61,7 +61,14 @@ Without a tool name it lists the 24 tools with their inputs; with one it asks, f
 with commas). Every question is kept in the usage log: Admin → Analysis → Questions asked (super admins).
 
 **The real Claude app against staging data** (step 5). Claude's servers must reach the connector, so it needs a
-public https address, and it must run as a production build (only then is Claude the one app that may sign in):
+public https address, and it must run as a production build (only then is Claude the one app that may sign in).
+
+**Cloudflare's free quick tunnel cannot carry the real Claude app** (found 2026-12-14): its domain
+(`trycloudflare.com`) answers 403 "Your request was blocked" to every caller that names itself `Claude-User`,
+`ClaudeBot` or `anthropic-ai`, before the request reaches us. The sign-in works through it (a browser does that),
+then Claude says "You signed in … but it then refused Claude's request". The tunnel is still good for the rehearsal
+and for a browser; the rehearsal now checks this first and stops with a plain line when an address blocks Claude.
+For the real app use an address that passes that check (the live address does).
 
 ```powershell
 # 1. a public address for port 3002 of this computer (Cloudflare's free quick tunnel; the program is kept outside

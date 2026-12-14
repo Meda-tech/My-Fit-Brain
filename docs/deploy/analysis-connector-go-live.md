@@ -31,7 +31,11 @@ You run every production step yourself. Plan about **40 minutes**, in one sittin
 
 ## 0. Before the day
 
-- The real Claude app was tried against staging data (step 5 of the research document) and what it showed was fixed.
+- The real Claude app was tried against staging data on 2026-12-14. **The sign-in worked** (three times: Claude
+  found the sign-in, the Allow screen opened, Claude got its pass). **No question could be asked there**: the free
+  test address (Cloudflare's quick tunnel) blocks Claude's own servers, so the first real question is asked in the
+  live check (step 6). A rehearsal that does everything Claude does passes on staging, and the live address does
+  not block Claude's servers (checked).
 - Decide: a line on the public Privacy page that names Anthropic (Claude) as a service provider. Not added yet
   (owner, 2026-12-14: "not now"). The connector sends client names with the last 4 digits of the number, and
   business numbers, to the Claude account of whoever asks.
@@ -132,7 +136,12 @@ after step 4 reads the new setting; if you did step 4 after the push, press **Re
 ## 6. Live check (5 min)
 
 1. Open `https://admin.myfitbrain.app/.well-known/oauth-protected-resource/api/mcp` in the browser. A short text
-   with `"resource":"https://admin.myfitbrain.app/api/mcp"` is right.
+   with `"resource":"https://admin.myfitbrain.app/api/mcp"` is right. And in PowerShell (a caller named like
+   Claude's servers must reach the connector): **401 is right**, 403 means something in front blocks Claude.
+
+   ```powershell
+   curl.exe -s -o NUL -w "%{http_code}" -X POST -A "Claude-User" https://admin.myfitbrain.app/api/mcp
+   ```
 2. Staff portal, as a super admin: the menu has **Analysis**; the page shows the address
    `https://admin.myfitbrain.app/api/mcp`.
 3. In Claude: add the connector (see "How a person connects"), sign in with your **staff** login, press **Allow**.
@@ -194,6 +203,11 @@ the login kept working minutes later).
 
 - **A SQL file shows an error**: nothing from it was saved. Do not paste the next file. Send the error to Claude.
 - **A check row ends in `|f`**: stop, send the row to Claude. The admin app that is live keeps working.
+- **Claude says "You signed in … but it then refused Claude's request"** (the connector shows "Server not
+  responding"): the sign-in worked, and then something in front of the connector refused Claude's servers, which
+  name themselves `Claude-User`. Run the `curl.exe` line of step 6: 403 = blocked before it reaches us (on Vercel:
+  Firewall → rules that block AI bots must be off for the admin project); 401 = not this, send the time to Claude
+  (the developer).
 - **Claude says it could not connect, or the sign-in page says the app is not on the list**: tell Claude (the
   developer). The server log on Vercel has a line starting `[analysis sign-in]` that says what the app called
   itself; it never holds a password, code or pass.

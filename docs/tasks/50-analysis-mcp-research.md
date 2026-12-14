@@ -789,11 +789,35 @@ question answered; renewal). 354 tests, type check and lint pass.
    nothing through the pooler, even minutes later. What works: a new password (the old one was refused 5 seconds
    later). The runbook's "Switching it off" uses that, and the per-person switches of step 3 (at once).
 
+**The owner's test with the real Claude app (2026-12-14, 10:48 am): the sign-in works, the test address does not**
+
+- The owner added the connector in the Claude desktop app (Plugins → Connectors) and pressed Connect three times.
+  Each time, on staging: Claude read the notes, the Allow screen opened, the owner signed in as
+  superadmin@example.com and pressed Allow, and **Claude exchanged the code for a pass within seconds** (three
+  passes, all for `resource` = the address typed into Claude).
+- **How Claude names itself** (now known): `client_id` = `https://claude.ai/oauth/mcp-oauth-client-metadata`,
+  return address `https://claude.ai/api/mcp/auth_callback`; the document at that address says
+  `token_endpoint_auth_method: none`. Exactly what the list of apps expects; nothing had to be changed.
+- Then Claude showed "You signed in to My Fit Brain Analysis, but it then refused Claude's request" and "Server not
+  responding". None of the three passes was ever used: Claude's question never reached us.
+- **Cause: Cloudflare's free quick tunnel.** Its domain (`trycloudflare.com`) answers 403 "Your request was
+  blocked" to every caller whose name (User-Agent) is `Claude-User`, `ClaudeBot` or `anthropic-ai`, before the
+  request reaches the tunnel. Shown with `curl`: the same request is 401 from our connector under any other name
+  and 403 from Cloudflare under those names. The sign-in got through because a browser and Anthropic's sign-in
+  service use other names.
+- **The live address does not do this** (checked the public login page and a POST under the same names: Vercel
+  answers them all alike). The rehearsal now checks this first for any address it is given.
+- Also tried with a fresh pass through the tunnel, all fine: `initialize` in five protocol versions (2024-11-05 …
+  2026-07-28), with an Origin header, the "initialized" note (202), `tools/list`, `ping`; GET and DELETE answer 405
+  as the standard says for a server without sessions; a client that does not accept both answer formats gets 406.
+- Decision (owner, 2026-12-14): no second tunnel; the first real question is asked on the live address.
+
 **Still to do**
 
-- **(b) The owner's test with the real Claude app** on the test address, with a fake staging login. Watch the
-  server output for `[analysis sign-in]`; confirm the words of Claude's buttons on the Analysis page; confirm the
-  questions land in Questions asked.
-- **(c) Production**, by `docs/deploy/analysis-connector-go-live.md`, when the owner says so.
+- **(c) Production**, by `docs/deploy/analysis-connector-go-live.md`: the three SQL files, the password of
+  `mcp_reader`, `ANALYSIS_DB_URL` on Vercel, then `main`. The first real question from Claude is part of its live
+  check; nobody else is connected until then.
+- After it: confirm the words of Claude's buttons on the Analysis page (the desktop app calls the place
+  **Plugins**), and that the questions land in Questions asked.
 - Open for the owner: a line naming Anthropic on the public Privacy page (2026-12-14: not now, decide at go-live);
   which Claude plan the seniors use; ChatGPT.

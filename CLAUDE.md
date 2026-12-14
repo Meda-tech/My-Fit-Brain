@@ -1163,9 +1163,16 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   `mcp_reader`, `ANALYSIS_DB_URL` on Vercel, the live check, giving access, switching it off). **No SQL file in
   this step.** Admin app only. Still to come: the owner's test with the real Claude app, then production.
 - **Claude's servers call the connector**, so a test needs a public https address and a production build (only then
-  is Claude the one app that may sign in). Vercel previews sit behind Vercel's sign-in wall, so the test runs from
+  is Claude the one app that may sign in). Vercel previews sit behind Vercel's sign-in wall, so the test ran from
   the developer's computer through Cloudflare's quick tunnel (owner's choice; `cloudflared.exe` in
   `D:\Tech\Meda\tools\cloudflared\`, outside the project). How: `docs/deploy/staging.md`.
+- **The real Claude app, 2026-12-14: the sign-in works; Cloudflare's quick tunnel does not carry Claude.** Claude
+  names itself `https://claude.ai/oauth/mcp-oauth-client-metadata` with the return address our list expects, and
+  got its pass three times. Its questions never arrived: `trycloudflare.com` answers 403 to every caller named
+  `Claude-User`, `ClaudeBot` or `anthropic-ai`, and Claude then says "You signed in … but it then refused
+  Claude's request". The live address (Vercel) does not block those names. **Anything put in front of the connector
+  (a tunnel, a firewall rule against AI bots) must let `Claude-User` through**; the rehearsal checks it first.
+  Owner's decision: no second tunnel; the first real question is asked on live.
   - `node admin/scripts/staging-public.mjs <address>`: the staff portal as a production build on STAGING data,
     built for that address (`NEXT_PUBLIC_ADMIN_URL` is part of the build). It refuses to start unless every
     setting names the staging project. It builds into `admin/.next`: stop it before a normal build.
@@ -1691,6 +1698,8 @@ existing migrations, `.env*` files.
   behaviour test all true; all 24 tools tried on staging data; waiting in `docs/deploy/production-log.md`. Step 5
   (2026-12-14, branch `step-analysis-go-live`): the rehearsal of the Claude app passes on a production build with
   staging data through a public test address; the production steps are written
-  (`docs/deploy/analysis-connector-go-live.md`); no SQL file. Still to come: the owner's test with the real Claude
-  app, then production. See "Analysis connector".
+  (`docs/deploy/analysis-connector-go-live.md`); no SQL file in this step. The real Claude app signed in on staging
+  (three passes); its questions could not be tried there, because Cloudflare's free test address blocks Claude's
+  servers. Still to come: production (the three waiting SQL files, the password, the Vercel setting, then `main`),
+  with the first real question as its live check. See "Analysis connector".
 - Next: Task 07 — polish.

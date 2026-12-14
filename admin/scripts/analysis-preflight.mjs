@@ -25,9 +25,14 @@ const ENV_FILE = fileURLToPath(new URL('../.env.development.local', import.meta.
 const DB_ENV_FILE = fileURLToPath(new URL('../../supabase/.env.db', import.meta.url));
 
 // How Claude names itself is the address of a document Anthropic publishes; the connector accepts any https address
-// on claude.ai or claude.com together with Claude's exact return address. This one stands in for it.
-const CLAUDE_CLIENT_ID = 'https://claude.ai/oauth/mcp-rehearsal-client-metadata';
+// on claude.ai or claude.com together with Claude's exact return address. This is the name the real Claude app gave
+// when it signed in on 2026-12-14.
+const CLAUDE_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 const CLAUDE_CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+// The names Claude's own servers call with (the User-Agent of their requests). Some hosts block them outright:
+// Cloudflare's free quick tunnel (trycloudflare.com) answers 403 "Your request was blocked" to every one of these
+// before the request reaches the connector (seen with the real Claude app, 2026-12-14).
+const CLAUDE_AGENTS = ['Claude-User', 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)', 'ClaudeBot/1.0', 'anthropic-ai'];
 // Claude gives up on the notes and on the exchange after 10 seconds.
 const CLAUDE_WAITS_MS = 10_000;
 
@@ -140,6 +145,15 @@ async function main() {
   const noteAt = /resource_metadata="([^"]+)"/.exec(challenge)?.[1];
   check(bare.value.status === 401, 'the connector answers 401 "sign in first"', bare.ms);
   if (!check(Boolean(noteAt) && noteAt.startsWith(`${base}/`), `it says where to sign in, on this same address (${noteAt ?? 'nothing'})`)) return;
+  // Claude's servers name themselves in their requests. A host in front of the connector that blocks those names
+  // lets the sign-in through (a browser does that) and then refuses every question: Claude says "it then refused
+  // Claude's request".
+  const blocked = [];
+  for (const agent of CLAUDE_AGENTS) {
+    const named = await fetch(resource, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': agent }, body: '{}' });
+    if (named.status !== 401 || !named.headers.get('www-authenticate')) blocked.push(`${agent.includes('compatible;') ? 'Claude-User (long form)' : agent}: ${named.status}`);
+  }
+  if (!check(blocked.length === 0, blocked.length ? `this address BLOCKS callers that name themselves Claude before they reach the connector (${blocked.join(' · ')}): the real Claude app cannot use it` : 'callers that name themselves Claude reach the connector (nothing in front blocks them)')) return;
 
   console.log('\n2. The two notes Claude reads');
   const note = await timed(async () => (await fetch(noteAt)).json());
