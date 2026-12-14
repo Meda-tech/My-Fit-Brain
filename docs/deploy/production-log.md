@@ -97,8 +97,11 @@ token table).
    `docs/tasks/50-analysis-views-verify.sql` (every row must say true).
    - Production does not need it until the connector itself goes live (step 5 of
      `docs/tasks/50-analysis-mcp-research.md`); pasting it earlier is harmless.
-   - The login cannot log in until its password is set by hand, at that go-live:
-     `ALTER ROLE mcp_reader WITH LOGIN PASSWORD '<a long random password>';` (do not save that query anywhere).
+   - The login cannot log in until its password is set by hand, at that go-live. **Do not type a password into the
+     SQL Editor** (the editor saves it and the database log keeps such lines):
+     `node admin/scripts/analysis-login-password.mjs` makes the password on the owner's computer and prints an
+     `ALTER ROLE mcp_reader …` line that holds only its fingerprint (step 3 of
+     `docs/deploy/analysis-connector-go-live.md`).
 2. `20261212100000_analysis_signin.sql` — step 3 of the analysis connector: the sign-in. The new staff role
    **Analyst**; who may use the connector (`analysis_access`, the Team switch); sign-in codes and passes
    (`analysis_codes`, `analysis_passes`; fingerprints only, never a code or pass itself); their functions; eight
@@ -124,6 +127,10 @@ token table).
      connector goes live (step 5).
    - Until this file is on a database, checks 50 and 51 still pass there: their rows accept the 17 views with or
      without the 18th.
+
+**The three files above go live together, with the analysis connector.** The steps in order (backup, the files and
+their checks, the password of `mcp_reader`, the Vercel setting, the live check, switching it off):
+`docs/deploy/analysis-connector-go-live.md`. Step 5 of the connector adds no SQL file.
 
 (`20261211000000_access_rules_once_per_query.sql` went live on 2026-12-11, 12:10 pm IST: row 60 above.)
 

@@ -275,6 +275,7 @@ screen after signing in); `lib/auth.ts`, the Supabase helpers and existing rules
    Analyst role in Team. **Done on staging, 2026-12-12** (see "Step 3: what was built" below).
 4. The remaining tools, tests, usage log. **Done on staging, 2026-12-14** (see "Step 4: what was built" below).
 5. Real Claude against staging data; the owner tests; then production SQL, the new setting, and the seniors connect.
+   **Made ready and rehearsed, 2026-12-14; the owner's test and production still to come** (see "Step 5" below).
 
 ## 13. Step 1: what was built (staging, 2026-12-12)
 
@@ -728,3 +729,71 @@ text, only plain values in a `${…}`. The test now fails if a tool file is not 
 - Then production: the three SQL files in order (`20261212000000`, `20261212100000`, `20261212200000`), the
   password of `mcp_reader` set by hand, `ANALYSIS_DB_URL` on Vercel, `NEXT_PUBLIC_ADMIN_URL` = the live address.
 - Open: Anthropic on the public Privacy page; which Claude plan the seniors use; ChatGPT.
+
+## 17. Step 5: the real Claude test and the go-live (prepared 2026-12-14; the owner's test and production still to come)
+
+Step 5 has three parts: (a) everything made ready and rehearsed, **done**; (b) the owner tries the real Claude app
+against staging data, **to do**; (c) production, **to do, only when the owner says so**. **No SQL file.** Admin app
+only; the client app is not changed.
+
+**What Claude's own documentation says** (read 2026-12-14; it decides what the real app does)
+
+- A connector is added by its address: Customize → Connectors → + Add → Add custom connector (Team and Enterprise
+  plans: the plan's owner adds it in Organization settings → Connectors; members press Connect).
+- Claude's servers call the connector, not the person's computer: the address must be public, on https, port 443.
+  There is no way to point Claude at `localhost`; for a test "a public tunnel" is what the documentation names.
+- The return address of the sign-in is exactly `https://claude.ai/api/mcp/auth_callback`: the one our list of apps
+  knows. Claude names itself with the address of a document on its own site when the connector says it accepts
+  that (ours does), and always uses PKCE S256.
+- Discovery and the code-for-pass exchange must answer within 10 seconds; a tool within 4 minutes; an answer up to
+  about 150,000 characters (ours is cut at 100,000).
+- Not stated there: the exact name Claude gives at sign-in. Our list accepts any name that is an https address on
+  claude.ai or claude.com, together with the exact return address; the server log now says what was given when a
+  sign-in is refused.
+
+**Made ready**
+
+| File | What it is |
+|---|---|
+| `admin/scripts/staging-public.mjs` | Runs the staff portal as a **production build on staging data** at a given public address. It takes every setting from `admin/.env.development.local`, refuses to start unless they name the staging project and the read-only login, and blanks settings that exist only for production. |
+| `admin/scripts/analysis-preflight.mjs` | The **rehearsal**: does what the Claude app does, step by step, with Claude's own return address: no pass → 401 and where to sign in; the two address notes; the Allow screen (signed out → login; another return address → refused; the developer app → refused on a production build); Allow → code; code → pass (wrong code, a code used twice); hello, the 24 tools, one question; renewal. Staging only. |
+| `admin/scripts/analysis-login-password.mjs` | For the owner at go-live: a new password for `mcp_reader`, made on the owner's computer. Prints an `ALTER ROLE` line that holds only the password's fingerprint, and the value of `ANALYSIS_DB_URL`. Connects to nothing, saves nothing. |
+| `admin/lib/analysis/db.ts` | After the database refuses the login, the connector does not try again for 5 minutes (`REFUSED_PAUSE_MS`, `isLoginRefused()`), and says "not set up" instead of "try again". |
+| `admin/lib/connect/oauth.ts`, `app/auth/analysis/page.tsx`, `app/api/oauth/token/route.ts` | A refused sign-in leaves one line in the server log (`[analysis sign-in] …`: the name the app gave and its return address, shortened; never a code, pass, key or verifier). |
+| `admin/app/analysis/page.tsx` | The steps to connect, in the words of today's Claude app. |
+| `docs/deploy/analysis-connector-go-live.md` | **The production steps for the owner**, in order, with the checks, how a person connects, how to switch it off and what to do when something fails. |
+
+**The test address.** Vercel's own preview addresses sit behind Vercel's sign-in wall, and there is no staging
+address in DNS, so the test runs from the developer's computer through Cloudflare's free quick tunnel
+(owner's choice, 2026-12-14; `cloudflared.exe` kept in `D:\Tech\Meda\tools\cloudflared\`, outside the project).
+Nothing is pushed and Vercel and production are not touched. The address lives only while the tunnel runs and
+changes when it restarts (how to: `docs/deploy/staging.md`).
+
+**Tested (rehearsal, 2026-12-14).** On a production build with staging data, first on the computer itself and then
+through the public address: every step of the rehearsal passed (401 with the sign-in note; both notes; the Allow
+screen for Claude and the three refusals; code → pass in about 0.3 seconds; 24 tools, all marked read only; a
+question answered; renewal). 354 tests, type check and lint pass.
+
+**Three things found while preparing, and what was done**
+
+1. **A typed password would be kept.** The database log keeps statements like `ALTER ROLE … PASSWORD` (staging:
+   `log_statement = ddl`), and the SQL Editor saves what is typed. So the owner never types the password there:
+   the helper prints a line with the password's fingerprint only (the form in which the database stores a
+   password anyway). Tried on staging: the login works with the password, through the pooler, 5 seconds later.
+2. **Supabase's pooler blocks the whole project after refused logins.** About ten refused logins in a few minutes,
+   and every new connection through the pooler is refused for a while ("too many authentication failures"), the
+   owner's backup and check scripts included. The two apps do not use the pooler and kept working (checked on
+   staging). Hence the 5-minute pause in the connector: a wrong password costs one refused login per pause, not
+   one per question.
+3. **Switching the database login off does not switch the connector off.** `ALTER ROLE mcp_reader NOLOGIN` changed
+   nothing through the pooler, even minutes later. What works: a new password (the old one was refused 5 seconds
+   later). The runbook's "Switching it off" uses that, and the per-person switches of step 3 (at once).
+
+**Still to do**
+
+- **(b) The owner's test with the real Claude app** on the test address, with a fake staging login. Watch the
+  server output for `[analysis sign-in]`; confirm the words of Claude's buttons on the Analysis page; confirm the
+  questions land in Questions asked.
+- **(c) Production**, by `docs/deploy/analysis-connector-go-live.md`, when the owner says so.
+- Open for the owner: a line naming Anthropic on the public Privacy page (2026-12-14: not now, decide at go-live);
+  which Claude plan the seniors use; ChatGPT.

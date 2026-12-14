@@ -113,6 +113,7 @@ deploys). Never prefix a secret with `NEXT_PUBLIC_`: those are sent to the brows
 | `GOOGLE_DRIVE_FOLDER_ID` | the Shared Drive ID (or a folder ID inside it) from its Drive URL | no |
 | `GEMINI_API_KEY` | Google AI Studio → Get API key, on a project with billing on (free-tier prompts may be used by Google). Unset = no "Draft with AI" button | **yes** |
 | `GEMINI_MODEL` | optional, default `gemini-3.8-flash` (falls back to `gemini-3.6-flash` when busy) | no |
+| `ANALYSIS_DB_URL` | the read-only database login of the analysis connector: `postgresql://mcp_reader.<project>:<password>@<pooler host>:6543/postgres`. Made by `node admin/scripts/analysis-login-password.mjs` (see `docs/deploy/analysis-connector-go-live.md`). **Production only.** Unset = the connector answers "not set up"; nothing else changes | **yes** |
 
 `GOOGLE_SHEETS_SYNC_TOKEN` protects the Google Sheets feed
 `GET https://admin.myfitbrain.app/api/integrations/google-sheets/payments` (header
@@ -125,6 +126,11 @@ The three `GOOGLE_*` service-account variables store offline payment proofs in G
 service account and a JSON key; in Google Drive open the Shared Drive → Manage members → add the service account's
 email as **Content manager**. Missing or invalid values → staff see "Proof storage is not set up. Ask a super
 admin." and no offline payment is saved. Set the same three in `admin/.env.local` for local work.
+
+`ANALYSIS_DB_URL` belongs to the analysis connector (`POST /api/mcp`, read only). The app refuses any address that
+does not sign in as `mcp_reader`. Never put the apps' own database login there, and never add it to the clients
+project or to Preview. `NEXT_PUBLIC_ADMIN_URL` is the connector's address and the lock of every sign-in: it must be
+the live address of the admin app.
 
 After changing a variable, **redeploy** (Deployments → ⋯ → Redeploy): variables are read at build and
 start-up.

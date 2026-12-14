@@ -60,6 +60,33 @@ Without a tool name it lists the 24 tools with their inputs; with one it asks, f
 `node admin/scripts/analysis-ask.mjs get_trend metrics=assessments_paid,money_received every=week` (a list is typed
 with commas). Every question is kept in the usage log: Admin → Analysis → Questions asked (super admins).
 
+**The real Claude app against staging data** (step 5). Claude's servers must reach the connector, so it needs a
+public https address, and it must run as a production build (only then is Claude the one app that may sign in):
+
+```powershell
+# 1. a public address for port 3002 of this computer (Cloudflare's free quick tunnel; the program is kept outside
+#    the project). It prints an address like https://<four-words>.trycloudflare.com
+D:\Tech\Meda\tools\cloudflared\cloudflared.exe tunnel --no-autoupdate --url http://localhost:3002
+# 2. the staff portal as a production build on STAGING data, built for that address (another window)
+node admin/scripts/staging-public.mjs https://<four-words>.trycloudflare.com
+# 3. the rehearsal: everything the Claude app does, step by step (another window)
+node admin/scripts/analysis-preflight.mjs https://<four-words>.trycloudflare.com --as=superadmin@example.com
+```
+
+- `staging-public.mjs` takes every setting from `admin/.env.development.local`, refuses to start unless they name
+  the staging project, and blanks the settings that exist only for production. It builds into `admin/.next`: stop
+  it before a normal `npm run build` (`npm run dev:admin` can run next to it). `--no-build` starts the last build
+  again (same address only: the address is part of the build).
+- The address changes every time the tunnel starts. Then build again for the new address and add the connector in
+  Claude again.
+- In Claude: Customize → Connectors → + Add → Add custom connector → `https://<four-words>.trycloudflare.com/api/mcp`
+  → Connect → sign in with a fake staging login → Allow.
+- A sign-in that is refused leaves one line in the server's output, starting `[analysis sign-in]`, with the name
+  the app gave and its return address (never a code, pass or key).
+- **Do not try wrong passwords of `mcp_reader` against staging in a loop.** After about ten refused logins the
+  pooler blocks every new pooler connection of the project for some minutes, `staging-migrate.ps1` included
+  ("too many authentication failures"). The apps keep working (they do not use the pooler).
+
 ## Fake test data
 
 | Login | How |

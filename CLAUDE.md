@@ -1154,8 +1154,46 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   in `GROUPS`, its name in that test's list, and any new view in the test's `VIEWS`.
 - **Try it**: `node admin/scripts/analysis-ask.mjs` lists the tools with their inputs; it reads each tool's inputs, so
   numbers, yes / no and lists can be typed (`get_trend metrics=assessments_paid,money_received every=week`).
-- Next: step 5 (real Claude on a public staging address, then production: the three SQL files in order, the
-  password of `mcp_reader` by hand, `ANALYSIS_DB_URL` on Vercel). It waits for the owner.
+- Next: step 5, below.
+
+### Analysis connector, step 5: the real Claude test and the go-live (owner, 2026-12-14; in progress)
+
+- What was prepared: `docs/tasks/50-analysis-mcp-research.md` section 17. **The production steps, for the owner:
+  `docs/deploy/analysis-connector-go-live.md`** (backup, the three SQL files with their checks, the password of
+  `mcp_reader`, `ANALYSIS_DB_URL` on Vercel, the live check, giving access, switching it off). **No SQL file in
+  this step.** Admin app only. Still to come: the owner's test with the real Claude app, then production.
+- **Claude's servers call the connector**, so a test needs a public https address and a production build (only then
+  is Claude the one app that may sign in). Vercel previews sit behind Vercel's sign-in wall, so the test runs from
+  the developer's computer through Cloudflare's quick tunnel (owner's choice; `cloudflared.exe` in
+  `D:\Tech\Meda\tools\cloudflared\`, outside the project). How: `docs/deploy/staging.md`.
+  - `node admin/scripts/staging-public.mjs <address>`: the staff portal as a production build on STAGING data,
+    built for that address (`NEXT_PUBLIC_ADMIN_URL` is part of the build). It refuses to start unless every
+    setting names the staging project. It builds into `admin/.next`: stop it before a normal build.
+  - `node admin/scripts/analysis-preflight.mjs <address> --as=<staging login>`: the rehearsal of what the Claude
+    app does (401 and the notes, Allow screen with Claude's own return address, code, pass, the 24 tools, one
+    question, renewal). Staging only; run it after any change to `lib/connect` or the routes of the sign-in.
+- **The password of `mcp_reader` is never typed into the SQL Editor** (the editor saves it; the database log keeps
+  `ALTER ROLE … PASSWORD` lines, `log_statement = ddl`). `node admin/scripts/analysis-login-password.mjs
+  "--pooler=<Transaction pooler address>"` makes it on the owner's computer and prints an `ALTER ROLE` line with
+  the password's fingerprint only (SCRAM-SHA-256) and the value of `ANALYSIS_DB_URL`. It connects to nothing and
+  saves nothing.
+- **Supabase's pooler blocks the whole project after refused logins**: about ten in a few minutes, and every new
+  pooler connection is refused for a while ("too many authentication failures"), `staging-migrate.ps1` and
+  `prod-readonly.ps1` included. The apps do not use the pooler. So: never try wrong `mcp_reader` passwords in a
+  loop; and the connector does not try again for 5 minutes after a refused login (`REFUSED_PAUSE_MS`,
+  `isLoginRefused()` in `lib/analysis/db.ts`; it answers "not set up", not "try again"; tests
+  `admin/test/analysis-db.test.ts`).
+- **Switching the connector off**: one connection or one person at once (Disconnect, Analysis access, Make
+  inactive); everyone within seconds by giving `mcp_reader` a new password that is not put in Vercel; for good by
+  removing `ANALYSIS_DB_URL` and redeploying. `ALTER ROLE mcp_reader NOLOGIN` does NOT work through the pooler
+  (tried on staging).
+- **A refused sign-in leaves one line in the server log**, `[analysis sign-in] …` (the name the app gave and its
+  return address, through `logText()`; never a code, pass, key or verifier). It is how we learn what a real app
+  calls itself; a new app is still added only as one entry in `lib/connect/apps.ts`.
+- The Analysis page's steps use the words of today's Claude app (Customize → Connectors → + Add → Add custom
+  connector → Continue → Connect); on a Team plan the plan's owner adds the connector once.
+- Open for the owner: a line naming Anthropic on the public Privacy page (2026-12-14: not now, decide at go-live);
+  which Claude plan the seniors use.
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
@@ -1640,7 +1678,8 @@ existing migrations, `.env*` files.
   staging with the fake logins.
 - **In progress: the read-only analysis connector (MCP)** (branches `step-analysis-mcp` (research) →
   `step-analysis-views` (step 1) → `step-analysis-server` (step 2) → `step-analysis-signin` (step 3) →
-  `step-analysis-tools` (step 4); not merged, not pushed). Research
+  `step-analysis-tools` (step 4) →
+  `step-analysis-go-live` (step 5); not merged, not pushed). Research
   (`docs/tasks/50-analysis-mcp-research.md`) and step 1, the report views and the read-only database login, on
   STAGING since 2026-12-12: `20261212000000_analysis_views.sql`, check 50 all true (28/28), behaviour test 36/36.
   Waiting in `docs/deploy/production-log.md`; production needs it only when the connector goes live. Step 2
@@ -1650,5 +1689,8 @@ existing migrations, `.env*` files.
   94/94; waiting in `docs/deploy/production-log.md`. Step 4 (2026-12-14): the other 18 tools (24 in all) and the
   usage log with the Questions asked card, on STAGING: `20261212200000_analysis_usage.sql`, check 52 all true (15/15),
   behaviour test all true; all 24 tools tried on staging data; waiting in `docs/deploy/production-log.md`. Step 5
-  waits for the owner. See "Analysis connector".
+  (2026-12-14, branch `step-analysis-go-live`): the rehearsal of the Claude app passes on a production build with
+  staging data through a public test address; the production steps are written
+  (`docs/deploy/analysis-connector-go-live.md`); no SQL file. Still to come: the owner's test with the real Claude
+  app, then production. See "Analysis connector".
 - Next: Task 07 — polish.
