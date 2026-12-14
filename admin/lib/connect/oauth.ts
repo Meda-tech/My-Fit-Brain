@@ -118,6 +118,13 @@ export function challengeOf(verifier: string): string {
 const TEXT_MAX = 500;
 const STATE_MAX = 4096;
 
+/** A value an app sent, made safe for one line of the server log: short, no line breaks. Never used for a secret. */
+export function logText(value: string | null | undefined): string {
+  if (!value) return '(none)';
+  const clean = value.replace(/[^\x20-\x7e]/g, '?');
+  return clean.length > 200 ? `${clean.slice(0, 200)}…` : clean;
+}
+
 /** Every value a request carries under one name (a name given twice is refused). */
 export type ReadAll = (name: string) => string[];
 

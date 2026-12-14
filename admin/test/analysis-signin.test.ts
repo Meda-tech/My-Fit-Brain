@@ -18,6 +18,7 @@ import {
   challengeHeader,
   challengeOf,
   fingerprint,
+  logText,
   looksLike,
   newSecret,
   protectedResourceMetadata,
@@ -138,6 +139,17 @@ describe('the apps that may sign in (a closed list)', () => {
     expect(devAppsAllowed({ NODE_ENV: 'development' })).toBe(true);
     expect(devAppsAllowed({ NODE_ENV: 'production' })).toBe(false);
     expect(devAppsAllowed({ NODE_ENV: 'development', VERCEL_ENV: 'production' })).toBe(false);
+  });
+});
+
+describe('what a refused sign-in leaves in the server log', () => {
+  it('the names an app gave, on one short line', () => {
+    expect(logText('https://claude.ai/oauth/some-client')).toBe('https://claude.ai/oauth/some-client');
+    expect(logText(undefined)).toBe('(none)');
+    expect(logText('')).toBe('(none)');
+    // No line breaks or odd characters (nobody can write a second log line), and never longer than 200 characters.
+    expect(logText('a\nb\r\n[analysis sign-in] fake\u0007')).toBe('a?b??[analysis sign-in] fake?');
+    expect(logText('x'.repeat(500))).toBe(`${'x'.repeat(200)}…`);
   });
 });
 

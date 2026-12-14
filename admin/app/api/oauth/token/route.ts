@@ -1,4 +1,4 @@
-import { REFUSED, readToken, tokenAnswer } from '../../../../lib/connect/oauth';
+import { REFUSED, logText, readToken, tokenAnswer } from '../../../../lib/connect/oauth';
 import { redeemCode, renewPass } from '../../../../lib/services/analysis-passes';
 import { ADMIN_URL } from '../../../../lib/site';
 
@@ -26,10 +26,15 @@ export async function POST(request: Request): Promise<Response> {
   if (body.length > BODY_MAX) return refuse(400, 'invalid_request', 'The request is too long.');
 
   const read = readToken(new URLSearchParams(body), ADMIN_URL);
-  if (!read.ok) return refuse(400, read.error, read.description);
+  if (!read.ok) {
+    console.warn(`[analysis sign-in] exchange not understood: ${read.error}`);
+    return refuse(400, read.error, read.description);
+  }
 
   const pass = read.grant === 'code' ? await redeemCode(read) : await renewPass(read);
   if (!pass.ok) {
+    // Server log only: which step was refused and for which app. Never the code, the renewal key or the PKCE secret.
+    if (pass.reason === 'refused') console.warn(`[analysis sign-in] ${read.grant === 'code' ? 'code' : 'renewal'} refused: client_id=${logText(read.clientId)}`);
     return pass.reason === 'refused'
       ? refuse(400, 'invalid_grant', REFUSED)
       : refuse(503, 'temporarily_unavailable', 'The sign-in could not be checked just now. Please try again.');

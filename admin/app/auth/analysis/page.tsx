@@ -6,7 +6,7 @@ import { AuthLayout } from '../../../components/AuthLayout';
 import { Button, Card, Notice } from '../../../components/brand';
 import { getCurrentStaff } from '../../../lib/auth';
 import { devAppsAllowed } from '../../../lib/connect/apps';
-import { authorizeQuery, readAuthorize, type AuthorizeRequest } from '../../../lib/connect/oauth';
+import { authorizeQuery, logText, readAuthorize, type AuthorizeRequest } from '../../../lib/connect/oauth';
 import { ALLOW_PATH, ANALYSIS_PAGE, loginThenAllow } from '../../../lib/connect/paths';
 import { ROLE_LABELS } from '../../../lib/roles';
 import { myAnalysisAccess } from '../../../lib/services/analysis-access';
@@ -55,6 +55,9 @@ export default async function AllowPage({ searchParams }: { searchParams: Promis
   const read = readAuthorize(all, { base: ADMIN_URL, dev: devAppsAllowed() });
 
   if (!read.ok && read.kind === 'stop') {
+    // Server log only: which app asked and where it wanted the code sent. Neither is a secret; it is how we find out
+    // that a real app names itself differently from what the closed list expects.
+    console.warn(`[analysis sign-in] refused, not an app on the list: client_id=${logText(all('client_id')[0])} redirect_uri=${logText(all('redirect_uri')[0])}`);
     return (
       <Message title="This sign-in link cannot be used">
         <p>It does not come from an app we allow.</p>

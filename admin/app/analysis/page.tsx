@@ -154,7 +154,8 @@ export default async function AnalysisPage() {
             <h2 className="m-0 text-[20px] font-medium leading-[1.3] text-ink">Connect your Claude</h2>
             <ol className="mt-4 space-y-4">
               <Step n={1}>
-                In Claude (claude.ai or the desktop app) open <span className="font-semibold text-ink">Settings → Connectors</span> and choose{' '}
+                In Claude (claude.ai or the desktop app) open <span className="font-semibold text-ink">Customize → Connectors</span> (in some
+                versions: Settings → Connectors), press <span className="font-semibold text-ink">+ Add</span> and choose{' '}
                 <span className="font-semibold text-ink">Add custom connector</span>.
               </Step>
               <Step n={2}>
@@ -165,7 +166,8 @@ export default async function AnalysisPage() {
                 </div>
               </Step>
               <Step n={3}>
-                Press <span className="font-semibold text-ink">Connect</span>. Sign in with your staff email and password, then press{' '}
+                Press <span className="font-semibold text-ink">Continue</span>, then <span className="font-semibold text-ink">Connect</span>. Your
+                browser opens the staff portal: sign in with your staff email and password, then press{' '}
                 <span className="font-semibold text-ink">Allow</span>.
               </Step>
               <Step n={4}>
@@ -181,7 +183,8 @@ export default async function AnalysisPage() {
             </ol>
             <p className="mb-0 mt-5 border-t border-sand pt-4 text-[14px] leading-5.5 text-ink-muted">
               Claude sees a client as a name and the last 4 digits of the number. It never sees reports, answers or notes, and it cannot
-              change anything. On a Claude Team plan, the plan’s owner adds the connector once; everyone then presses Connect.
+              change anything. On a Claude Team plan, the plan’s owner adds the connector once (Organization settings → Connectors); everyone then
+              presses Connect.
             </p>
           </Card>
         )}
