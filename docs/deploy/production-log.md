@@ -110,6 +110,20 @@ token table).
    - Paste it BEFORE the admin app with step 3 goes live (the Team page and the menu read the new table and
      functions). Like file 1, production needs it only when the connector goes live (step 5).
    - `docs/tasks/37-package-part-payments-crm-verify.sql` now knows the role `analyst` (its list of known roles).
+3. `20261212200000_analysis_usage.sql` — step 4 of the analysis connector: the usage log (`analysis_usage`: who
+   asked what through the connector and when; never the answer; only super admins read it; a line is never changed
+   or removed), its two functions (`analysis_usage_add`, `analysis_usage_people`), and one more report view for the
+   connector's login, `analysis.client_counsellors` (which counsellor has which client today; a client is a name +
+   last 4 digits). **Removes nothing; no existing table, function, view or access rule is changed; no
+   allowed-values list is touched.** On staging (checks 15 of 15 true and behaviour test all true, last run 2026-12-14).
+   After pasting, run `docs/tasks/52-analysis-usage-verify.sql` (every row must say true),
+   `docs/tasks/49-access-rules-verify.sql` (5 rows true), and again `docs/tasks/50-analysis-views-verify.sql` and
+   `docs/tasks/51-analysis-signin-verify.sql` (their "exactly these views" rows now expect this file's view too).
+   - Paste it AFTER files 1 and 2 and BEFORE the admin app with step 4 goes live (the Analysis page and the
+     connector read the new table, functions and view). Like files 1 and 2, production needs it only when the
+     connector goes live (step 5).
+   - Until this file is on a database, checks 50 and 51 still pass there: their rows accept the 17 views with or
+     without the 18th.
 
 (`20261211000000_access_rules_once_per_query.sql` went live on 2026-12-11, 12:10 pm IST: row 60 above.)
 

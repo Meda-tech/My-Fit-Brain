@@ -55,6 +55,10 @@ Then `node admin/scripts/analysis-ask.mjs` asks the connector. There is no key t
 signs in as a fake staging login (default `analyst@example.com`, or `--as=superadmin@example.com`; the login must
 have the password `STAGING_STAFF_PASSWORD`), goes through the real Allow screen and asks with the pass it gets.
 `--fresh` signs in again, `--renew` renews the pass first, `--cancel` presses Cancel.
+Without a tool name it lists the 24 tools with their inputs; with one it asks, for example
+`node admin/scripts/analysis-ask.mjs get_funnel period=all_time split_by=coordinator` or
+`node admin/scripts/analysis-ask.mjs get_trend metrics=assessments_paid,money_received every=week` (a list is typed
+with commas). Every question is kept in the usage log: Admin → Analysis → Questions asked (super admins).
 
 ## Fake test data
 

@@ -131,6 +131,10 @@ Common to all: dates are India dates, `from` / `to` inclusive (default: the last
 India time, 12-hour; a person is named in plain words ("Reetu") and matched to the team list; lists come 50 at a time
 (up to 200) with a "next" marker; every tool is marked read only and has a plain title.
 
+(As built in step 4: the four `summarise_…` tools of this plan are named `get_purchase_summary`,
+`get_client_summary`, `get_payment_summary` and `get_session_summary`, because every tool name starts with
+get / list / find. Section 16 has the tools as they are.)
+
 ### A. Start here
 
 | Tool | Answers | Reads |
@@ -153,9 +157,9 @@ India time, 12-hour; a person is named in plain words ("Reetu") and matched to t
 | `find_clients` | Find a client by name or last 4 digits; or list clients of a coordinator / CRM / counsellor, by registration date or place | clients, client_coordinators, client_crms, client_counsellors |
 | `get_client_timeline` | One client's whole story in time order: tries, payments, assessment started / completed, every call and call attempt, presentation, package payments, sessions | purchases, payments, attempts (times only), calls, call_logs, presentation_bookings, package_payments, package_sessions |
 | `list_purchases` | Purchases and unpaid tries, filtered by status (unpaid try · paid · refunded · cancelled · not interested · before the system), stage now, assessment status, coordinator, assessment, dates, open / finished | purchases, purchase_stages, payment_attempts, attempts, presentation_bookings |
-| `summarise_purchases` | "How many are at each stage right now": counts and amounts grouped by status, stage now, assessment, coordinator, source, month | same |
+| `get_purchase_summary` | "How many are at each stage right now": counts and amounts grouped by status, stage now, assessment, coordinator, source, month | same |
 | `list_not_interested` | Everyone marked Not interested: at which call (Payment, Assessment, Booking, Package, Pending payment), the reason (Too costly · Not now · Wrong number · Other), who marked it, when, how many calls were made first; totals by reason, by call and by person | purchases.closed_reason, calls.outcome, call_logs |
-| `summarise_clients` | Who our clients are, as counts only: by city, state, gender, age band, month of registration; under-18 stops as a count | clients, age_stops |
+| `get_client_summary` | Who our clients are, as counts only: by city, state, gender, age band, month of registration; under-18 stops as a count | clients, age_stops |
 
 ### D. The team
 
@@ -172,7 +176,7 @@ India time, 12-hour; a person is named in plain words ("Reetu") and matched to t
 | Tool | Answers | Reads |
 |---|---|---|
 | `list_payments` | The Payments page as a list: All / Assessment / Package, with status, method (Razorpay · Manual · UPI · Bank transfer · Other), dates, who recorded it, accounts check | payments, package_payments (each read on its own, joined in the app, as on the Payments page) |
-| `summarise_payments` | Money received by day / week / month, kind, method, assessment, and who collected it; also tries not paid, failed, share of tries that paid, refunds needed and refunded | same |
+| `get_payment_summary` | Money received by day / week / month, kind, method, assessment, and who collected it; also tries not paid, failed, share of tries that paid, refunds needed and refunded | same |
 | `list_pending_money` | Money still to come or to sort out: packages with a balance (paid so far, remaining, the next instalment and for which session), part payments below the start amount, refunds needed, manual payments whose accounts check is pending | package_payments, package_plans, packages, purchases, purchase_payments |
 
 ### F. Presentations, packages, sessions
@@ -182,7 +186,7 @@ India time, 12-hour; a person is named in plain words ("Reetu") and matched to t
 | `list_presentations` | Report presentations: slot, counsellor, client, booked by, status (booked · done · cancelled · not marked done), reschedules, marked by admin | presentation_bookings, presentation_booking_moves |
 | `list_packages` | Packages: client, CRM, started, plan (standard / custom), paid and remaining, sessions done, next session, next instalment, the open call | purchases (package), package_payments, package_plans, package_sessions, calls |
 | `list_sessions` | Sessions: number, counsellor, slot, booked by, done at, reschedules; by counsellor, CRM, client, dates, status | package_sessions, package_session_moves |
-| `summarise_sessions` | Sessions by counsellor, week, month or session number; how many packages reached each session (drop-off); days between sessions; booked but not marked done | same |
+| `get_session_summary` | Sessions by counsellor, week, month or session number; how many packages reached each session (drop-off); days between sessions; booked but not marked done | same |
 | `get_counsellor_availability` | Per counsellor and day: slots free, booked and off, and how full the days are | counsellor_slots() |
 
 ### Later, if wanted
@@ -269,7 +273,7 @@ screen after signing in); `lib/auth.ts`, the Supabase helpers and existing rules
    2026-12-12** (see "Step 2: what was built" below).
 3. Sign-in: the Allow screen, passes (with the connector's own tables), Analysis access per person in Team, the new
    Analyst role in Team. **Done on staging, 2026-12-12** (see "Step 3: what was built" below).
-4. The remaining tools, tests, usage log.
+4. The remaining tools, tests, usage log. **Done on staging, 2026-12-14** (see "Step 4: what was built" below).
 5. Real Claude against staging data; the owner tests; then production SQL, the new setting, and the seniors connect.
 
 ## 13. Step 1: what was built (staging, 2026-12-12)
@@ -575,3 +579,152 @@ connector's own records; the connector itself can only read).
   the pass's lock). How exactly Claude names itself when it signs in is not in its documentation; the list accepts
   any Claude name with Claude's exact return address, and step 5 confirms it with the real app. Open: Anthropic on
   the Privacy page; which Claude plan the seniors use; ChatGPT.
+
+## 16. Step 4: what was built (staging, 2026-12-14)
+
+The other 18 tools, the usage log, and the points left over from step 2. The connector now has all **24 tools**.
+**One SQL file**; admin app only; the client app is not changed. No new page, no new server action (so nothing new
+for Read-only mode).
+
+**The 24 tools, in five groups** (`admin/lib/analysis/tools/index.ts`; `get_guide` lists them the same way)
+
+| Group | Tool | Answers |
+|---|---|---|
+| Start here | `get_guide` | What the words mean, which tool answers what, what is never shown |
+| The whole business | `get_overview` | The headline numbers of a period, **now next to the stretch just before it** with the change |
+| | `get_funnel` (new) | "How many came and how far did they get": tried → paid → logged in → started → completed → presentation booked → done → first package payment → package started → fully paid, with the share of all and of the step before, and the usual time each step took. Count from tried or from paid; split by assessment, coordinator, month or how they came |
+| | `get_trend` (new) | Up to 6 numbers side by side per day, week or month (16 to choose from: people who came, registrations, tries, assessments paid, money, assessments started / completed, presentations booked / done, packages started, sessions booked / done, calls made, Not interested) |
+| Clients and purchases | `get_purchase_summary` (new) | Purchases counted by stage today, status, assessment, coordinator, source or month |
+| | `list_purchases` | The rows behind those numbers (now with pages) |
+| | `list_not_interested` (new) | Everyone marked Not interested: at which call, the fixed reason, who marked it, how many calls first; totals by reason, call and person |
+| | `get_client_summary` (new) | Clients as COUNTS only: gender, age band, state, city, month; people who came; under-18 stops |
+| | `find_clients` (new) | A client by name or last 4 digits; or the clients of a coordinator, CRM person or counsellor |
+| | `get_client_timeline` (new) | One client's whole story in time order: tries, payments, assessment, every call given and made, presentation, package, sessions |
+| The team and its calls | `list_staff` | The team; **a counsellor's clients are now counted too** |
+| | `get_team_scorecard` (new) | One row per coordinator, CRM person and counsellor for a period |
+| | `get_call_report` | Given, became due, made, on time. **New: how late the late calls were** (usual and longest, in working time; still not called) and **day by day** for one person |
+| | `get_open_tasks` | Open and late tasks right now, as Team follow-ups |
+| | `list_calls` (new) | Calls one by one: whose, first due, open (how late) or how it closed, calls made |
+| | `list_call_attempts` (new) | Every call made: who, when, choice, fixed reason, follow-up, on time or how late |
+| Money | `get_payment_summary` (new) | Received in total and by kind, Razorpay / manual, method, assessment, whose clients; per day / week / month; what did not come in |
+| | `list_payments` (new) | The Payments page as a list (assessment, package or both) |
+| | `list_pending_money` (new) | Package balances, part payments below the start amount, refunds needed, manual payments waiting for the accounts check |
+| Presentations, packages and sessions | `list_presentations` (new) | Report presentations by slot: upcoming, done, not marked done, cancelled; reschedules |
+| | `get_counsellor_availability` (new) | Free, booked and off slots per counsellor and day (numbers only) |
+| | `list_packages` (new) | Started packages: paid, remaining, sessions done, next session or what is needed to book it, the open CRM call |
+| | `list_sessions` (new) | Package sessions by slot (never the notes) |
+| | `get_session_summary` (new) | Sessions per counsellor and over time; how far packages get (Session 1, 2, 3 …); the usual gap between two sessions |
+
+**Common to the new tools**
+
+- **Pages.** Every list answers 50 rows (up to 200) and says "Showing rows 51 to 100 of 340. For the next rows ask
+  again with \"page\": 3". The totals above a list always cover everything that matches, not only the rows shown.
+  Paging stops at row 10,000 with a note to ask for a narrower list.
+- **A client is found by name, by the last 4 digits, or both** ("Asha 4521"). A whole mobile number is refused with a
+  plain note, never searched. When several clients match, the tool lists them and asks which one.
+- **A staff member is named in plain words** and must fit the tool ("Reetu is not a counsellor. Use list_staff to see
+  who is.").
+- **"Usual" = the middle value** (half were faster, half slower); time a team member took is counted in working time.
+- Each tool says in its answer which date it places things on, and ends with one or two lines on how to read it.
+- The same words as the screens (payment status, stages, call names and choices, slot states); nothing is retyped.
+- Still never shown: a whole number, email, relationship status, exact age, answers, reports, notes or reasons typed
+  by staff, proofs, reference and gateway IDs. City, state, gender and age band appear only as counts.
+
+**The usage log** (decision 2 of step 3)
+
+- **Every question is written down**: who asked (taken from the pass, never from what the app says), when, which
+  tool, the inputs as given (a period, a staff name, a client's name or last 4 digits), whether it was answered,
+  how many rows the answer showed, its size and how long it took. **Never the answer itself.** A line is never
+  changed or removed.
+- Three outcomes: **answered** · **asked again** (the person's own mistake: an unknown name, a whole phone number)
+  · **failed** (ours: "could not be read just now"). A question the protocol itself refuses (an input that is not
+  one of the allowed words) never reaches a tool and is not logged.
+- **Only super admins read it**: Admin → **Analysis** → a new card **Questions asked**: per person, how many in the
+  last 7 and 30 days and when they last asked; and (collapsed) the latest 50 questions with the tool's title, the
+  inputs in plain words, who, when, rows and seconds. Analysts and everyone else do not see the card and cannot read
+  the table.
+- The guide tells every user: "Every question asked through this connector is kept in a usage log … that the super
+  admins can see."
+- **A failing log never costs the answer**: the line is written after the answer is ready, waits 2 seconds at most,
+  and an error is only noted on the server.
+- The connector's own code cannot write: `lib/analysis` measures the question and hands it to the route, which calls
+  the usage service (the apps' server key, one fixed function). A test checks that `lib/analysis` never names it.
+
+**Database** (migration `20261212200000_analysis_usage.sql`, checks `docs/tasks/52-analysis-usage-verify.sql`,
+behaviour test `supabase/staging/staging-test-analysis-usage.sql`, rolled back). Additive: nothing existing is
+changed or removed; **no allowed-values list is touched**.
+
+- `public.analysis_usage` (the log) with RLS and ONE rule: super admins read. No write rule; a trigger refuses any
+  change or removal.
+- `analysis_usage_add()` (server only: the one way a line is written; it reads who asked from the pass) and
+  `analysis_usage_people()` (the per-person summary; checks for a super admin itself).
+- One more report view, the 18th: `analysis.client_counsellors` (which counsellor has which client today; a client
+  is a name + last 4 digits). `mcp_reader` may read it; it still gets nothing outside the schema `analysis`.
+- Checks 50 and 51 had a line "the login reads exactly the 17 views": both now allow this 18th view.
+
+**Where things are** (admin app)
+
+| File | What it is |
+|---|---|
+| `lib/analysis/tools/*.ts` | One file per tool (18 new): its inputs, its fixed queries, and a pure `render…` function |
+| `lib/analysis/tools/index.ts` | The 24 tools in their five groups |
+| `lib/analysis/tools/inputs.ts` | Shared inputs: period, staff, client, limit and page, every (day / week / month) |
+| `lib/analysis/format.ts`, `dates.ts` | The words of the screens, tables, rupees, "usual", working time; periods, the stretch before, buckets |
+| `lib/analysis/server.ts` | Registers every tool the same way; measures each question (`Use`, `plainInputs`, `tableRows`) |
+| `lib/analysis/usage-text.ts` | The plain words of the Questions asked card |
+| `lib/services/analysis-usage.ts` | Writes a line; reads the log for super admins (with their own session) |
+| `app/api/mcp/route.ts`, `app/analysis/page.tsx` | Hands each question to the log; the Questions asked card |
+| `scripts/analysis-ask.mjs` | Now reads each tool's inputs, so numbers, yes / no and lists (`metrics=assessments_paid,money_received`) can be typed |
+
+**The locks are the same, over more code.** 97 fixed queries, each checked by the test of step 2: one `SELECT`, only
+the 18 report views (and `counsellor_days`), no other schema, no function outside the short list, never built from
+text, only plain values in a `${…}`. The test now fails if a tool file is not among the files it reads.
+
+**Tested.**
+
+- Database: check 52, 15 of 15 true; behaviour test all true (a line keeps who, what and how big; nothing can be
+  changed or removed; a super admin reads, nobody else does, not even their own lines; the connector's login reads
+  nothing of the log; the new view matches the clients view). Checks 49 (5 of 5), 50 (28 of 28) and 51 (22 of 22)
+  and the behaviour tests of steps 1 and 3 still all true.
+- App: `admin/test/analysis-tools.test.ts` (33: helpers, inputs, and every new answer built from sample rows),
+  `admin/test/analysis-connector.test.ts` (39: the 24 names in order, the locks, every question is logged, a failing
+  log never costs the answer, the lock on the usage service), `admin/test/analysis.test.ts`. 348 tests in all;
+  lint and build pass.
+- On staging through `next dev`, signed in through the real Allow screen: **all 24 tools answered** (more than 50 questions),
+  including pages, a client found by name and by 4 digits, an ambiguous name, a whole phone number (refused), a
+  staff member in the wrong role (refused). The numbers agree between tools (56 assessment payments ₹1,96,000 and
+  22 package payments ₹2,87,600 received; 13 started packages, ₹1,22,900 still to come; 23 open tasks). Each
+  question landed in the log, and the Questions asked card shows them to the super admin and not to the analyst.
+- One thing seen while testing: when the computer lost its network, two questions answered "This could not be read
+  just now" (as designed) and were not logged, because the log could not be reached either.
+- **Not tested yet: the real Claude app** (step 5).
+
+**How to try it** (a developer's computer, staging data): `npm run dev:admin`, then for example
+
+- `node admin/scripts/analysis-ask.mjs` (the 24 tools with their inputs);
+- `node admin/scripts/analysis-ask.mjs get_funnel period=all_time split_by=coordinator`;
+- `node admin/scripts/analysis-ask.mjs get_trend metrics=assessments_paid,money_received period=last_30_days every=week`;
+- `node admin/scripts/analysis-ask.mjs get_team_scorecard period=all_time`;
+- `node admin/scripts/analysis-ask.mjs get_client_timeline client=Zoya`;
+- `node admin/scripts/analysis-ask.mjs list_calls late_now=true "staff=Test Coordinator"`;
+- `node admin/scripts/analysis-ask.mjs list_pending_money`; `list_packages show=needs_booking`;
+  `list_sessions state=not_marked_done`; `get_counsellor_availability days=3`;
+- in the browser at `http://localhost:3001` as superadmin@example.com: Analysis → Questions asked.
+
+**Decided while building, to confirm with the owner.**
+
+1. The usage log keeps the inputs as typed, so a client's name or last 4 digits can be in it (what the person asked
+   for). Only super admins read it. It never keeps an answer.
+2. An analyst does not see the log, not even their own questions.
+3. `get_client_summary` gives city, state, gender and age band as counts (decision 3 of section 10: yes, counts
+   only); relationship status is left out everywhere.
+4. Money "by person" means whose clients paid (the coordinator, or the CRM after the handover), not who took the
+   money: who collected is kept only for manual payments ("Recorded by").
+5. Sessions and presentations are placed on their slot date; calls on their first due time; payments on the day paid.
+
+**Left for step 5.**
+
+- The real Claude app against a public staging address; the owner tests with real questions.
+- Then production: the three SQL files in order (`20261212000000`, `20261212100000`, `20261212200000`), the
+  password of `mcp_reader` set by hand, `ANALYSIS_DB_URL` on Vercel, `NEXT_PUBLIC_ADMIN_URL` = the live address.
+- Open: Anthropic on the public Privacy page; which Claude plan the seniors use; ChatGPT.

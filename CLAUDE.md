@@ -981,7 +981,7 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   `sessions`, `open_tasks`, `under_18_stops`, `settings`) and 6 read-only functions (`counsellor_days(from, to)` for
   the tools; `purchase_flags`, `working_due`, `reminder_due`, `package_next`, `safe_text` for the views). Money in
   paise, times as stored; the connector turns them into rupees and India time. `analysis._people` (the numbers) is
-  inside only.
+  inside only. Step 4 added an 18th view, `client_counsellors` (see below).
 - **Login `mcp_reader`**: SELECT on those views, EXECUTE on those functions, nothing else; sessions start read only
   with a 15-second limit. It cannot log in until the owner sets a password by hand (never in a file). The apps'
   logins (`anon`, `authenticated`, `service_role`) have nothing in `analysis`. Never add `analysis` to the exposed
@@ -1001,8 +1001,7 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
 - **Never give the connector a tool that runs SQL written by the AI.** It runs only our fixed queries. Supabase
   leaves a few things open to every database login (`pg_net` web calls and its tables, a few old functions such as
   `link_client_phone`), which cannot be closed for one login only.
-- Next: step 4 (remaining tools, usage log), step 5 (real Claude on staging, then production). Each waits for the
-  owner. (Steps 2 and 3 are below.)
+- Next: step 5 (real Claude on staging, then production). It waits for the owner. (Steps 2, 3 and 4 are below.)
 
 ### Analysis connector, step 2: the server and the first six tools (owner, 2026-12-12; staging / local only)
 
@@ -1037,7 +1036,7 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   + late + never called + overdue); `closed_before_due` needs no call; `no_call_due` is left out everywhere.
 - **Tests**: `admin/test/analysis.test.ts` (dates, words, answers) and `admin/test/analysis-connector.test.ts` (the
   pass check; a real MCP client (`@modelcontextprotocol/client`, dev dependency) against the route in both protocol
-  versions; and the locks: it reads the connector's code and fails when a query is not one `SELECT` on the 17
+  versions; and the locks: it reads the connector's code and fails when a query is not one `SELECT` on the report
   views, names another schema, calls a function outside a short list, is built from text (`sql.unsafe`, `sql(…)`),
   or holds more than a plain value in a `${…}`). A new view or function a tool reads must be added to that test's
   lists.
@@ -1093,7 +1092,7 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   "Your connections" / "Who is connected" (super admins) with **Disconnect** (own; a super admin anyone's), ended
   connections collapsed with the reason in plain words (`endedText()`).
 - **The tools know who asks** (`ToolContext.caller`: pass, profile id, name, role). It never changes what a tool
-  may read; step 4 uses it for the usage log.
+  may read; the usage log (step 4) is written from it.
 - `NEXT_PUBLIC_ADMIN_URL` is the connector's address and the lock of every pass (`resource`): it must be the live
   address on Vercel.
 - **Tests**: `admin/test/analysis-signin.test.ts` (apps list, requests, Allow buttons, exchange, login return, role),
@@ -1102,8 +1101,61 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
 - Staging: fake analyst login `analyst@example.com` (`supabase/staging/staging-add-analyst-login.sql`).
   `node admin/scripts/analysis-ask.mjs` signs in as a fake staging login through the real Allow screen
   (`--as=<email>`, `--fresh`, `--renew`, `--cancel`).
-- Next: step 4 (remaining 18 tools, the usage log with its table), step 5 (real Claude on a public staging address,
-  then production). Each waits for the owner.
+- Next: step 5 (real Claude on a public staging address, then production). It waits for the owner.
+
+### Analysis connector, step 4: all 24 tools and the usage log (owner, 2026-12-14; staging / local only)
+
+- What was built: `docs/tasks/50-analysis-mcp-research.md` section 16. Migration `20261212200000_analysis_usage.sql`,
+  checks `docs/tasks/52-analysis-usage-verify.sql` (15 rows), behaviour test
+  `supabase/staging/staging-test-analysis-usage.sql` (rolled back). Additive: one table, one report view, its
+  functions, one access rule. **No allowed-values list touched; nothing existing dropped or changed.** Admin app only;
+  no new page, no new server action. The client app is not changed. Not on production yet.
+- **The 24 tools in five groups** (`GROUPS` in `lib/analysis/tools/index.ts`; `get_guide` and the lock test list them
+  in this order): The whole business (`get_overview`, `get_funnel`, `get_trend`) · Clients and purchases
+  (`get_purchase_summary`, `list_purchases`, `list_not_interested`, `get_client_summary`, `find_clients`,
+  `get_client_timeline`) · The team and its calls (`list_staff`, `get_team_scorecard`, `get_call_report`,
+  `get_open_tasks`, `list_calls`, `list_call_attempts`) · Money (`get_payment_summary`, `list_payments`,
+  `list_pending_money`) · Presentations, packages and sessions (`list_presentations`,
+  `get_counsellor_availability`, `list_packages`, `list_sessions`, `get_session_summary`); `get_guide` first.
+  `get_…` gives numbers, `list_…` / `find_…` the rows behind them.
+- **Shared pieces, use them in a new tool** (`tools/inputs.ts`, `format.ts`, `dates.ts`):
+  - a list has `limit` + `page` (`pageInput`, `pageOf()`, `LIMIT … OFFSET …`, `pageNote()`); its totals come from
+    their own query and cover everything that matches; paging stops at row 10,000 (`PAGE_ROWS_MAX`);
+  - a client is asked for by name, last 4 digits or both (`clientInput`, `clientFilter()`); a whole number throws
+    `AskAgain`; several matches → the tool lists them and asks which one;
+  - a staff member must fit the tool (`findStaff()` + `staffAs(staff, ['counsellor', 'crm'], 'a counsellor or a CRM
+    person')`);
+  - over time: `everyInput`, `defaultEvery()` (days up to a month, weeks up to four months, then months),
+    `bucketsIn()` / `bucketOf()` (India dates, weeks from Monday); the stretch before: `previousPeriod()`;
+  - "usual" = `median()`; a team member's delay in working time (`workingSpan()`, `lateText()`); payment words
+    `paymentStateLabel()` / `methodText()`; slots `slotText()` / `slotStateLabel()`; how a call closed `closedHow()`.
+- **Each tool says which date it places things on** (payments: the day paid, else tried; calls: the first due time;
+  presentations and sessions: the slot date; purchases: paid, else the first try). Keep that line in the answer.
+- **Money "by person" = whose clients paid** (the coordinator, or the CRM after the handover), not who took the
+  money; who recorded a manual payment is shown as "Recorded by".
+- **City, state, gender and age band only as counts** (`get_client_summary`); never next to a client.
+- **The 18th report view**, `analysis.client_counsellors` (which counsellor has which client today): for
+  `list_staff`, `find_clients` and the scorecard. Checks 50 and 51 allow it in their "exactly these views" rows.
+- **The usage log.** `public.analysis_usage`: one line per question (who, taken from the pass; tool; the inputs as
+  given, shortened by `plainInputs()`; outcome answered / asked_again / failed; rows shown; size; time). **Never the
+  answer.** RLS with one rule (super admins read); never changed or removed (trigger). Written only by
+  `analysis_usage_add()` (service role) through `recordUse()` in `lib/services/analysis-usage.ts`; read for the
+  page by `usageForAdmins()` (own session; `analysis_usage_people()` + the latest 50 lines).
+  - `buildServer(caller, clock, onUse)` measures each question and awaits `onUse` for 2 seconds at most; a failing
+    log never costs the answer. **`lib/analysis` never names the usage service or a Supabase client** (a test checks
+    it): the route passes `recordUse` in.
+  - A question the protocol refuses before the tool runs (an input outside the allowed words) is not logged.
+  - Admin → Analysis shows super admins the card **Questions asked** (per person: last 7 and 30 days, last asked;
+    collapsed: the latest questions with the tool's title and inputs in plain words, `lib/analysis/usage-text.ts`).
+    Analysts and the rest of the team do not see it and cannot read the table, not even their own lines.
+- **Tests**: `admin/test/analysis-tools.test.ts` (helpers, inputs, every new answer from sample rows);
+  `admin/test/analysis-connector.test.ts` also checks the 24 names in order, that every tool file is among the files
+  the lock reads, that every question is logged, and the lock on the usage service. A new tool: its file, its place
+  in `GROUPS`, its name in that test's list, and any new view in the test's `VIEWS`.
+- **Try it**: `node admin/scripts/analysis-ask.mjs` lists the tools with their inputs; it reads each tool's inputs, so
+  numbers, yes / no and lists can be typed (`get_trend metrics=assessments_paid,money_received every=week`).
+- Next: step 5 (real Claude on a public staging address, then production: the three SQL files in order, the
+  password of `mcp_reader` by hand, `ANALYSIS_DB_URL` on Vercel). It waits for the owner.
 
 ### Counsellor access and moving a counsellor's clients (step 8, owner 2026-11-21)
 
@@ -1392,8 +1444,9 @@ so copy the master file there before using a new combination.
 - Never trust client metadata for authorisation; check `profiles` / `clients` by `auth.uid()`.
 - The schema `analysis` and the login `mcp_reader` belong to the analysis connector (see "Analysis connector"):
   views only, no tables, no access rules; grant `mcp_reader` nothing outside that schema. The connector's sign-in
-  tables (`analysis_access`, `analysis_codes`, `analysis_passes`) are in `public`, reached only through their
-  functions; never give `mcp_reader` or a browser login a way to read codes or passes.
+  tables (`analysis_access`, `analysis_codes`, `analysis_passes`) and its usage log (`analysis_usage`) are in
+  `public`, reached only through their functions; never give `mcp_reader` or a browser login a way to read codes
+  or passes, and never give `mcp_reader` the usage log.
 
 ## Do not touch without an explicit task
 
@@ -1586,13 +1639,16 @@ existing migrations, `.env*` files.
   screen; the side panel of the other pages slides like the Payments sheet. Admin app only; **no SQL**. Tested on
   staging with the fake logins.
 - **In progress: the read-only analysis connector (MCP)** (branches `step-analysis-mcp` (research) →
-  `step-analysis-views` (step 1) → `step-analysis-server` (step 2) → `step-analysis-signin` (step 3); not merged,
-  not pushed). Research
+  `step-analysis-views` (step 1) → `step-analysis-server` (step 2) → `step-analysis-signin` (step 3) →
+  `step-analysis-tools` (step 4); not merged, not pushed). Research
   (`docs/tasks/50-analysis-mcp-research.md`) and step 1, the report views and the read-only database login, on
   STAGING since 2026-12-12: `20261212000000_analysis_views.sql`, check 50 all true (28/28), behaviour test 36/36.
   Waiting in `docs/deploy/production-log.md`; production needs it only when the connector goes live. Step 2
   (2026-12-12): the server at `/api/mcp` and the first six tools, tried on staging data through `next dev`; no SQL
   file. Step 3 (2026-12-12): the sign-in (Allow screen, passes, Analysis access per person in Team, the Analyst role,
   the Analysis page) on STAGING: `20261212100000_analysis_signin.sql`, check 51 all true (22/22), behaviour test
-  94/94; waiting in `docs/deploy/production-log.md`. Steps 4–5 wait for the owner. See "Analysis connector".
+  94/94; waiting in `docs/deploy/production-log.md`. Step 4 (2026-12-14): the other 18 tools (24 in all) and the
+  usage log with the Questions asked card, on STAGING: `20261212200000_analysis_usage.sql`, check 52 all true (15/15),
+  behaviour test all true; all 24 tools tried on staging data; waiting in `docs/deploy/production-log.md`. Step 5
+  waits for the owner. See "Analysis connector".
 - Next: Task 07 — polish.
