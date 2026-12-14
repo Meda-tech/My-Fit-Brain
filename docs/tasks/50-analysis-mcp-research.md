@@ -758,7 +758,7 @@ only; the client app is not changed.
 |---|---|
 | `admin/scripts/staging-public.mjs` | Runs the staff portal as a **production build on staging data** at a given public address. It takes every setting from `admin/.env.development.local`, refuses to start unless they name the staging project and the read-only login, and blanks settings that exist only for production. |
 | `admin/scripts/analysis-preflight.mjs` | The **rehearsal**: does what the Claude app does, step by step, with Claude's own return address: no pass → 401 and where to sign in; the two address notes; the Allow screen (signed out → login; another return address → refused; the developer app → refused on a production build); Allow → code; code → pass (wrong code, a code used twice); hello, the 24 tools, one question; renewal. Staging only. |
-| `admin/scripts/analysis-login-password.mjs` | For the owner at go-live: a new password for `mcp_reader`, made on the owner's computer. Prints an `ALTER ROLE` line that holds only the password's fingerprint, and the value of `ANALYSIS_DB_URL`. Connects to nothing, saves nothing. |
+| `admin/scripts/analysis-login-password.mjs` | For the owner at go-live: a new password for `mcp_reader`, made on the owner's computer. Three steps in the window: an `ALTER ROLE` line that holds only the password's fingerprint; one read-only sign-in as `mcp_reader` to show the password works; then the value of `ANALYSIS_DB_URL`, copied and not shown. Saves nothing. `--print` prints both and connects to nothing. |
 | `admin/lib/analysis/db.ts` | After the database refuses the login, the connector does not try again for 5 minutes (`REFUSED_PAUSE_MS`, `isLoginRefused()`), and says "not set up" instead of "try again". |
 | `admin/lib/connect/oauth.ts`, `app/auth/analysis/page.tsx`, `app/api/oauth/token/route.ts` | A refused sign-in leaves one line in the server log (`[analysis sign-in] …`: the name the app gave and its return address, shortened; never a code, pass, key or verifier). |
 | `admin/app/analysis/page.tsx` | The steps to connect, in the words of today's Claude app. |
@@ -819,6 +819,20 @@ question answered; renewal). 354 tests, type check and lint pass.
 - The three SQL files at 11:06 am IST, one at a time, each followed by its checks: 50 (28/28), 51 (22/22),
   52 (15/15), 49 (5/5); and as a regression 30, 37, 45, 47, 48, all true. Run by Claude with the owner's permission
   for this go-live only. Then `main` (fast-forward) was pushed.
+
+**The first real question, 2026-12-14, 11:17 and 11:30 am**
+
+- The real Claude app (desktop) signed in on `https://admin.myfitbrain.app/api/mcp`, opened the guide and sent its
+  questions; the Vercel log shows them arriving as `Claude-User`, allowed by the firewall. So the sign-in and the
+  road to the connector work on live.
+- Every data question answered "not set up". Vercel log, 11:30:54 am: `[analysis connector] get_overview failed:
+  The database refused the read-only login: the password in ANALYSIS_DB_URL is not the one set for mcp_reader.`
+- Checked on staging that this is not a delay of the pooler: a new password is refused 1 second after the
+  `ALTER ROLE` line and accepted after 3; after a minute's wait the first login works. So the line in the database
+  and the value in Vercel did not belong together.
+- The helper now checks its own work (branch `step-analysis-password-check`): it copies the line, waits, signs in
+  once as `mcp_reader`, and gives the Vercel value only after "✓ The login works"; the value is copied, not shown.
+  Tried on staging both ways (line not run → refused and asked again; line run → works).
 
 **Still to do**
 

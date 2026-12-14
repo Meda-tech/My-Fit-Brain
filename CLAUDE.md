@@ -1187,9 +1187,19 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
     question, renewal). Staging only; run it after any change to `lib/connect` or the routes of the sign-in.
 - **The password of `mcp_reader` is never typed into the SQL Editor** (the editor saves it; the database log keeps
   `ALTER ROLE … PASSWORD` lines, `log_statement = ddl`). `node admin/scripts/analysis-login-password.mjs
-  "--pooler=<Transaction pooler address>"` makes it on the owner's computer and prints an `ALTER ROLE` line with
-  the password's fingerprint only (SCRAM-SHA-256) and the value of `ANALYSIS_DB_URL`. It connects to nothing and
-  saves nothing.
+  "--pooler=<Transaction pooler address>"` makes it on the owner's computer and walks through three steps: an
+  `ALTER ROLE` line with the password's fingerprint only (SCRAM-SHA-256) for the SQL Editor, then ONE sign-in as
+  `mcp_reader` (read only) from the owner's computer to show that the password works, and only then the value of
+  `ANALYSIS_DB_URL` for Vercel, copied and not shown (so a screenshot gives nothing away). It saves nothing.
+  `--show` shows the value instead of copying it; `--print` prints both at once and connects to nothing. Why the
+  check (2026-12-14): the owner's first try put a line and a value from two different runs in place, and nothing
+  said so until the Vercel log showed "The database refused the read-only login". Tests
+  `admin/test/analysis-login-password.test.ts`.
+- **The pooler learns a new password within a few seconds** (staging, 2026-12-14: refused 1 second after the
+  `ALTER ROLE` line, accepted after 3; after a minute's wait the first login works). So a login that is still
+  refused minutes later is a wrong password, not a delay.
+- **"Not set up" has three reasons, named in the Vercel log** (`[analysis connector] <tool> failed: …`):
+  `ANALYSIS_DB_URL is not set.` · `… must sign in as mcp_reader.` · `The database refused the read-only login…`.
 - **Supabase's pooler blocks the whole project after refused logins**: about ten in a few minutes, and every new
   pooler connection is refused for a while ("too many authentication failures"), `staging-migrate.ps1` and
   `prod-readonly.ps1` included. The apps do not use the pooler. So: never try wrong `mcp_reader` passwords in a

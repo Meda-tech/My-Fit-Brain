@@ -6,9 +6,14 @@ It is **read only**: nothing can be added or changed through it. What it is and 
 
 > **Where it stands (2026-12-14).** Steps 1, 2 and 5 are **done**: backup `prod-2026-12-14-1104`, the three SQL
 > files on production at 11:06 am IST with every check true, and `main` pushed (run by Claude with the owner's
-> permission for this go-live only). **Still to do, by the owner: step 3 (the password), step 4 (the Vercel
-> setting), press Redeploy on the admin project, then step 6 (the live check).** Until then the connector answers
+> permission for this go-live only). **Still to do, by the owner: steps 3 and 4 (one command walks through both:
+> the password, the Vercel setting, Redeploy), then step 6 (the live check).** Until then the connector answers
 > "not set up"; everything else works as before.
+>
+> 2026-12-14, 11:30 am: the real Claude app signed in on the live address and its questions arrived. The first try
+> of steps 3 and 4 ended with "The database refused the read-only login" in the Vercel log: the line in the
+> database and the value in Vercel were not from the same run of the helper. The helper now checks the login
+> itself before Vercel is touched (below).
 
 You run every production step yourself. Plan about **40 minutes**, in one sitting, on a working day.
 
@@ -100,22 +105,35 @@ The login `mcp_reader` needs a password before it can connect. **Do not type a p
 editor saves what you type, and the database log keeps lines of this kind. The helper below makes the password on
 your computer and gives you a line that holds only its fingerprint.
 
+**Is it read only?** Yes. The address you copy is used only for where the database is. The helper swaps its login
+(`postgres`, full access) for `mcp_reader`, which can read the report views and nothing else; your own database
+password is never asked for (`[YOUR-PASSWORD]` stays as it is). The connector refuses any other login.
+
 1. Supabase → **Connect** (top of the project page) → **Transaction pooler** → copy the address as it is shown,
    with `[YOUR-PASSWORD]` left in it. It looks like
    `postgresql://postgres.tmifixelvfdtutsakwor:[YOUR-PASSWORD]@<host>:6543/postgres`.
-2. PowerShell, in `D:\Tech\Meda\MyFitBrain` (keep the quotes):
+2. A terminal in `D:\Tech\Meda\MyFitBrain` (VS Code: Terminal → New Terminal; keep the quotes):
 
    ```powershell
    node admin/scripts/analysis-login-password.mjs "--pooler=<the address you copied>"
    ```
 
-   It connects to nothing and saves nothing. It prints (1) one `ALTER ROLE mcp_reader …` line and (2) the value of
-   `ANALYSIS_DB_URL`.
-3. Paste the `ALTER ROLE` line into the SQL Editor and run it. "Success. No rows returned" is right.
-4. Keep the PowerShell window open for step 4, then close it. The password is nowhere else.
+   It saves nothing and walks you through three steps. Do what the window says, in this order:
+   - **Step 1 of 3, the database.** The `ALTER ROLE mcp_reader …` line is already copied. Supabase → SQL Editor →
+     a new query → paste so that it is the only thing there → Run ("Success. No rows returned" is right). Back in
+     the window press Enter: it signs in once as the read-only login and must say **"✓ The login works"**. If it
+     says the password was refused, the line that ran was not this window's line: it copies it again, paste and
+     run once more.
+   - **Step 2 of 3, Vercel**: this is step 4 below. The value is copied for you and is not shown in the window (so
+     a screenshot gives nothing away).
+   - **Step 3 of 3, Redeploy.**
+3. Close the window at the end. The password is in Vercel and nowhere else.
 
-For a new password later: run the helper again, paste the new line (the old password stops working within
-seconds), put the new value in Vercel and press Redeploy. Until the redeploy the connector answers "not set up".
+Both halves must come from the SAME run: every run makes a new password. If copying does not work on a computer,
+add `--show` (the value is shown instead of copied); `--print` prints everything at once and checks nothing.
+
+For a new password later: run the helper again from the start (the old password stops working a few seconds after
+the new line has run; until the redeploy the connector answers "not set up").
 
 ---
 
@@ -125,7 +143,11 @@ Vercel → project `my-fit-brain` (the admin app) → Settings → Environment V
 
 | Name | Value | Environment | Sensitive |
 |---|---|---|---|
-| `ANALYSIS_DB_URL` | the value the helper printed | **Production only** | yes |
+| `ANALYSIS_DB_URL` | the value the helper copied (paste with Ctrl+V) | **Production only** | yes |
+
+When `ANALYSIS_DB_URL` is already in the list (a second try, or a new password): its three dots → **Edit** → empty
+the Value box → paste → Save. Adding it a second time does not replace the old value. Then Deployments → the top
+one → its three dots → **Redeploy**: a setting does nothing until the next deployment.
 
 Nothing else is new. `NEXT_PUBLIC_ADMIN_URL` must already be `https://admin.myfitbrain.app` there (it is the
 connector's address). Do not add `ANALYSIS_DB_URL` to the clients project or to Preview.
@@ -217,10 +239,17 @@ the login kept working minutes later).
 - **Claude says it could not connect, or the sign-in page says the app is not on the list**: tell Claude (the
   developer). The server log on Vercel has a line starting `[analysis sign-in]` that says what the app called
   itself; it never holds a password, code or pass.
-- **"The analysis connector is not set up on this server."**: `ANALYSIS_DB_URL` is missing for Production, the admin
-  app was not redeployed after it was added, or its password is not the one of step 3. Do steps 3 and 4 again with
-  a new password, then **Redeploy** (after a refused login the connector waits 5 minutes before it tries again; a
-  redeploy starts it fresh).
+- **"The analysis connector is not set up on this server."**: the reason is in Vercel → project `my-fit-brain` →
+  Logs, in a line starting `[analysis connector]`:
+  - `ANALYSIS_DB_URL is not set.` = the setting is missing for Production, or there was no Redeploy after it was
+    added;
+  - `ANALYSIS_DB_URL must sign in as mcp_reader.` = the value is the copied pooler address, not the helper's;
+  - `The database refused the read-only login…` = the password in Vercel is not the one in the database (two
+    runs of the helper, or the old value was left in Vercel; seen on 2026-12-14).
+
+  For all three: run the helper again from the start (step 3). It checks the login before Vercel, so after its "✓"
+  only the Vercel value and the **Redeploy** can still be wrong. After a refused login the connector waits
+  5 minutes before it tries again; a redeploy starts it fresh.
 - **A backup or check script says "too many authentication failures, new connections are temporarily blocked"**:
   Supabase's pooler counts refused logins for the whole project, and after about ten in a few minutes it blocks
   every new connection through the pooler for a while. The two apps do not go through the pooler and keep working
