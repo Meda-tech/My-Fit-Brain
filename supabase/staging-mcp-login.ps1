@@ -9,7 +9,9 @@
 #   powershell -File supabase/staging-mcp-login.ps1
 #
 # Needs Docker running. Restart `next dev` afterwards (env files are read when it starts).
-# On PRODUCTION the owner sets the password by hand in the SQL Editor and puts ANALYSIS_DB_URL in Vercel.
+# On PRODUCTION the owner sets the password by hand (node admin/scripts/analysis-login-password.mjs prints the
+# line for the SQL Editor, with the password's fingerprint only) and puts ANALYSIS_DB_URL in Vercel:
+# docs/deploy/analysis-connector-go-live.md.
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot

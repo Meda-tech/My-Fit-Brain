@@ -61,9 +61,46 @@ function connection(): postgres.Sql {
 }
 
 /**
+ * After the database refuses the login itself, nothing is tried again for this long.
+ *
+ * Why: Supabase's pooler counts refused logins for the whole project. After about ten in a few minutes it blocks
+ * EVERY new connection through the pooler for a while ("too many authentication failures"), the owner's backup and
+ * check scripts included (seen on staging, 2026-12-14). A wrong password in ANALYSIS_DB_URL must therefore cost one
+ * refused login per pause, not one per question.
+ */
+export const REFUSED_PAUSE_MS = 5 * 60 * 1000;
+
+/**
+ * True when the database or the pooler refused the login itself: a wrong password, or the pooler's temporary block.
+ * A slow query, a lost network or a missing view is NOT this. Pure: used by the tests too.
+ */
+export function isLoginRefused(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; message?: unknown };
+  const code = typeof e.code === 'string' ? e.code : '';
+  const message = typeof e.message === 'string' ? e.message : '';
+  return code === '28P01' || code === '28000' || /ECIRCUITBREAKER|password authentication failed/i.test(message);
+}
+
+const REFUSED_KEY = Symbol.for('mfb.analysis.refusedUntil');
+
+function refusedUntil(): number {
+  return (globalThis as unknown as Record<symbol, number | undefined>)[REFUSED_KEY] ?? 0;
+}
+
+/**
  * Runs the reads of one question in ONE read-only transaction (one consistent picture of the data, one trip for a
  * list of queries). The login is read only by itself as well; this is the second lock.
  */
 export async function read<T>(reads: (sql: Reader) => T | Promise<T>): Promise<T> {
-  return (await connection().begin('read only', reads)) as T;
+  if (Date.now() < refusedUntil()) {
+    throw new AnalysisNotSetUp('The database refused the read-only login a moment ago: not trying again yet (check the password in ANALYSIS_DB_URL, then redeploy).');
+  }
+  try {
+    return (await connection().begin('read only', reads)) as T;
+  } catch (err) {
+    if (!isLoginRefused(err)) throw err;
+    (globalThis as unknown as Record<symbol, number | undefined>)[REFUSED_KEY] = Date.now() + REFUSED_PAUSE_MS;
+    throw new AnalysisNotSetUp('The database refused the read-only login: the password in ANALYSIS_DB_URL is not the one set for mcp_reader.');
+  }
 }
