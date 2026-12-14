@@ -3,6 +3,8 @@
 //   node admin/scripts/analysis-ask.mjs                          lists the tools
 //   node admin/scripts/analysis-ask.mjs get_overview period=this_month
 //   node admin/scripts/analysis-ask.mjs get_call_report staff=Reetu from=2026-12-04 to=2026-12-04
+//   node admin/scripts/analysis-ask.mjs get_trend metrics=assessments_paid,calls_made period=last_30_days   (a list: commas)
+//   node admin/scripts/analysis-ask.mjs find_clients "search=Asha 4521"
 //
 //   --as=<email>   the fake staging staff login to ask as (default analyst@example.com)
 //   --fresh        sign in again instead of using the pass kept from the last run
@@ -226,7 +228,12 @@ async function rpc(method, params) {
   return message.result;
 }
 
-function value(text) {
+/** A typed value as the tool wants it: its own list of inputs says whether it is a text, a number, yes / no or a list. */
+function value(text, kind) {
+  if (kind === 'array') return text.split(',').map((part) => part.trim()).filter(Boolean);
+  if (kind === 'string') return text;
+  if (kind === 'boolean') return text === 'true';
+  if (kind === 'number' || kind === 'integer') return Number(text);
   if (text === 'true') return true;
   if (text === 'false') return false;
   return /^\d+$/.test(text) ? Number(text) : text;
@@ -243,11 +250,14 @@ try {
       if (inputs.length > 0) console.log(`    inputs: ${inputs.join(', ')}`);
     }
   } else {
+    const { tools } = await rpc('tools/list');
+    const shape = tools.find((t) => t.name === tool)?.inputSchema?.properties ?? {};
     const args = {};
     for (const pair of rest) {
       const at = pair.indexOf('=');
       if (at < 1) fail(`Write inputs as name=value (got "${pair}").`);
-      args[pair.slice(0, at)] = value(pair.slice(at + 1));
+      const name = pair.slice(0, at);
+      args[name] = value(pair.slice(at + 1), shape[name]?.type);
     }
     const result = await rpc('tools/call', { name: tool, arguments: args });
     if (result.isError) console.log('(the tool refused)');

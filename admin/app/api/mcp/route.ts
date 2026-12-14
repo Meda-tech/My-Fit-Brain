@@ -4,6 +4,7 @@ import { callerIn, type Caller } from '../../../lib/analysis/auth';
 import { buildServer } from '../../../lib/analysis/server';
 import { SCOPE, bearerOf, challengeHeader, looksLike } from '../../../lib/connect/oauth';
 import { checkPass } from '../../../lib/services/analysis-passes';
+import { recordUse } from '../../../lib/services/analysis-usage';
 import { ADMIN_URL } from '../../../lib/site';
 
 // The address of the read-only analysis connector (MCP): POST /api/mcp.
@@ -12,6 +13,9 @@ import { ADMIN_URL } from '../../../lib/site';
 // database must say, on every question, that the pass is good and its person is still an active staff member who may
 // use the connector (a super admin, an analyst, or someone with Analysis access switched on in Team). No pass, or a
 // pass that is not good: 401, with the note that tells a chat app where to sign in (the staff portal's Allow screen).
+//
+// EVERY QUESTION IS LOGGED: which tool, which inputs, who asked, whether it was answered (never the answer itself).
+// The line is written here, with the pass that was just checked; the tools themselves have no way to write anything.
 //
 // Nothing is kept between two questions: every request gets a fresh server (no sessions, no memory of a previous
 // question), which is also what a serverless function needs. Both the 2026-07-28 protocol and the older one that
@@ -26,7 +30,7 @@ const handler = createMcpHandler(
     const caller = callerIn(ctx.authInfo?.extra);
     // Cannot happen: serve() below never reaches the handler without a checked pass.
     if (!caller) throw new Error('No signed-in staff member for this request.');
-    return buildServer(caller);
+    return buildServer(caller, undefined, (who, use) => recordUse(who.passId, use));
   },
   {
     // A question is a tool name and a few short inputs; nothing bigger has any business here.

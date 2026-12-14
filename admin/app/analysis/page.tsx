@@ -7,21 +7,25 @@ import { PageHeader } from '../../components/PageHeader';
 import { DisconnectButton } from '../../components/analysis/DisconnectButton';
 import { Card, Notice, Pill } from '../../components/brand';
 import { formatDateTime } from '../../components/payments/format';
+import { TOOLS } from '../../lib/analysis/tools';
+import { OUTCOME_WORDS, inputsText, plainName, tookText } from '../../lib/analysis/usage-text';
 import { requireStaff } from '../../lib/auth';
 import { endedText, splitConnections } from '../../lib/connect/connections';
 import { addresses } from '../../lib/connect/oauth';
 import { ROLE_LABELS } from '../../lib/roles';
 import { listConnections, myAnalysisAccess, type Connection } from '../../lib/services/analysis-access';
+import { RECENT_QUESTIONS, usageForAdmins, type Usage } from '../../lib/services/analysis-usage';
 import { ADMIN_URL } from '../../lib/site';
 import { isStaffRole } from '../../lib/options';
 
 // Analysis: how to connect your own Claude to the read-only analysis connector, and your connections (a super admin
-// sees everyone's). Every staff member can open it; who may connect is decided by role or by the Team switch.
+// sees everyone's, and the questions that were asked). Every staff member can open it; who may connect is decided by
+// role or by the Team switch.
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'My Fit Brain' };
 
-const ASK = ['How is this month going?', 'Is everyone calling on time this week?', 'Which tasks are late right now?'];
+const ASK = ['How is this month going, compared with last month?', 'Is everyone calling on time this week?', 'Which package payments are still to come?'];
 
 function Step({ n, children }: { n: number; children: React.ReactNode }) {
   return (
@@ -63,10 +67,70 @@ function ConnectionRow({ c, showPerson, now }: { c: Connection; showPerson: bool
   );
 }
 
+const TOOL_TITLES = new Map(TOOLS.map((tool) => [tool.name, tool.title]));
+
+/** Super admins: who asked how much, and the latest questions (never the answers). */
+function QuestionsAsked({ usage }: { usage: Usage }) {
+  const asked = usage.people.filter((p) => p.questions30d > 0);
+  return (
+    <Card className="mt-6 max-w-280 overflow-hidden">
+      <div className="border-b border-sand p-4 sm:p-5">
+        <h2 className="m-0 text-[20px] font-medium leading-[1.3] text-ink">Questions asked</h2>
+        <p className="m-0 mt-1 text-[14px] leading-5.5 text-ink-muted">
+          Every question asked through the connector is kept: who asked, what and when. The answers are not kept.
+        </p>
+      </div>
+      {asked.length === 0 ? (
+        <p className="m-0 p-5 text-[15px] text-ink-soft">No question was asked in the last 30 days.</p>
+      ) : (
+        <ul className="divide-y divide-sand">
+          {asked.map((p) => (
+            <li key={p.personId} className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <p className="m-0 flex flex-wrap items-center gap-2 font-semibold text-ink">
+                <span>{p.personName}</span>
+                <Pill className="whitespace-nowrap">{roleText(p.personRole)}</Pill>
+              </p>
+              <p className="m-0 text-[14px] leading-5.5 text-ink-soft">
+                {p.questions7d} in the last 7 days · {p.questions30d} in the last 30 days · last asked {formatDateTime(p.lastAt)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {usage.recent.length > 0 && (
+        <details className="border-t border-sand">
+          <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[14px] font-medium text-teal sm:px-5">
+            Latest questions ({usage.recent.length === RECENT_QUESTIONS ? `last ${RECENT_QUESTIONS}` : usage.recent.length})
+          </summary>
+          <ul className="divide-y divide-sand border-t border-sand">
+            {usage.recent.map((q) => (
+              <li key={q.id} className="p-4 sm:px-5">
+                <p className="m-0 flex flex-wrap items-center gap-2 font-semibold text-ink">
+                  <span>{TOOL_TITLES.get(q.tool) ?? plainName(q.tool)}</span>
+                  {q.outcome !== 'answered' && (
+                    <Pill tone="quiet" className="whitespace-nowrap">
+                      {OUTCOME_WORDS[q.outcome] ?? q.outcome}
+                    </Pill>
+                  )}
+                </p>
+                <p className="m-0 mt-1 wrap-break-word text-[14px] leading-5.5 text-ink-soft">{inputsText(q.inputs)}</p>
+                <p className="m-0 mt-1 text-[14px] leading-5.5 text-ink-muted">
+                  {q.personName} · {formatDateTime(q.at)}
+                  {q.outcome === 'answered' ? ` · ${q.rows} ${q.rows === 1 ? 'row' : 'rows'} · ${tookText(q.ms)}` : ''}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </Card>
+  );
+}
+
 export default async function AnalysisPage() {
   const { profile } = await requireStaff();
   const superAdmin = profile.role === 'super_admin';
-  const [allowed, connections] = await Promise.all([myAnalysisAccess(), listConnections()]);
+  const [allowed, connections, usage] = await Promise.all([myAnalysisAccess(), listConnections(), usageForAdmins()]);
   const address = addresses(ADMIN_URL).resource;
   const now = new Date().getTime();
   const { running, ended } = splitConnections(connections);
@@ -156,6 +220,8 @@ export default async function AnalysisPage() {
           )}
         </Card>
       </div>
+
+      {usage && <QuestionsAsked usage={usage} />}
     </AdminShell>
   );
 }

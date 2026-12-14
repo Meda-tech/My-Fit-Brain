@@ -9,7 +9,7 @@ import { POST } from '../app/api/mcp/route';
 import { callerIn } from '../lib/analysis/auth';
 import { isReaderAddress } from '../lib/analysis/db';
 import { INSTRUCTIONS } from '../lib/analysis/guide';
-import { ANSWER_MAX, NOT_SET_UP, READ_ONLY_MARKS, TRY_AGAIN, refusal } from '../lib/analysis/server';
+import { ANSWER_MAX, NOT_SET_UP, READ_ONLY_MARKS, TRY_AGAIN, plainInputs, refusal, tableRows } from '../lib/analysis/server';
 import { TOOLS } from '../lib/analysis/tools';
 import { AskAgain } from '../lib/analysis/tools/types';
 
@@ -19,6 +19,9 @@ import { AskAgain } from '../lib/analysis/tools/types';
 
 const passes = vi.hoisted(() => ({ checkPass: vi.fn() }));
 vi.mock('../lib/services/analysis-passes', () => passes);
+// The usage log is a stand-in too (the real one is tested on staging, supabase/staging/staging-test-analysis-usage.sql).
+const usage = vi.hoisted(() => ({ recordUse: vi.fn() }));
+vi.mock('../lib/services/analysis-usage', () => usage);
 
 /** A pass of the right shape (the stand-in decides whether it is good). */
 const PASS = `mfba_${'a'.repeat(43)}`;
@@ -60,6 +63,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   passes.checkPass.mockReset();
   passes.checkPass.mockResolvedValue({ ok: true, person: PERSON });
+  usage.recordUse.mockReset();
+  usage.recordUse.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -142,12 +147,19 @@ describe('who may ask (a pass from the sign-in, checked on every question)', () 
 });
 
 describe.each(['legacy', 'modern'] as const)('what a chat app sees (%s protocol)', (era) => {
-  it('the six tools, each marked read only, with a title and a description', async () => {
+  it('the 24 tools, each marked read only, with a title and a description', async () => {
     const client = await connect(era);
     expect(client.getServerVersion()).toMatchObject({ name: 'my-fit-brain-analysis' });
     expect(client.getProtocolEra()).toBe(era);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['get_guide', 'get_overview', 'get_call_report', 'get_open_tasks', 'list_purchases', 'list_staff']);
+    expect(tools.map((t) => t.name)).toEqual([
+      'get_guide',
+      'get_overview', 'get_funnel', 'get_trend',
+      'get_purchase_summary', 'list_purchases', 'list_not_interested', 'get_client_summary', 'find_clients', 'get_client_timeline',
+      'list_staff', 'get_team_scorecard', 'get_call_report', 'get_open_tasks', 'list_calls', 'list_call_attempts',
+      'get_payment_summary', 'list_payments', 'list_pending_money',
+      'list_presentations', 'get_counsellor_availability', 'list_packages', 'list_sessions', 'get_session_summary',
+    ]);
     for (const tool of tools) {
       expect(tool.annotations, tool.name).toMatchObject(READ_ONLY_MARKS);
       expect(tool.title, tool.name).toBeTruthy();
@@ -209,6 +221,38 @@ describe.each(['legacy', 'modern'] as const)('what a chat app sees (%s protocol)
       () => true,
     );
     expect(refused).toBe(true);
+    expect(usage.recordUse).not.toHaveBeenCalled();
+    await client.close();
+  });
+
+  it('every question goes into the usage log: who, which tool, which inputs, how it ended; never the answer', async () => {
+    const client = await connect(era);
+    await client.listTools();
+    expect(usage.recordUse).not.toHaveBeenCalled(); // looking at the list of tools is not a question
+
+    const guide = await client.callTool({ name: 'get_guide', arguments: {} });
+    expect(usage.recordUse).toHaveBeenCalledTimes(1);
+    const [pass, line] = usage.recordUse.mock.calls[0];
+    expect(pass).toBe(PERSON.passId);
+    expect(line).toMatchObject({ tool: 'get_guide', inputs: {}, outcome: 'answered', rows: 0 });
+    expect(line.chars).toBe(textOf(guide).length);
+    expect(line.ms).toBeGreaterThanOrEqual(0);
+    expect(JSON.stringify(line)).not.toContain('My Fit Brain Analysis: guide');
+
+    await client.callTool({ name: 'get_call_report', arguments: { from: '2026-13-40', staff: 'Reetu' } });
+    expect(usage.recordUse.mock.calls[1][1]).toMatchObject({ tool: 'get_call_report', inputs: { from: '2026-13-40', staff: 'Reetu' }, outcome: 'asked_again', rows: 0 });
+
+    await client.callTool({ name: 'list_staff', arguments: {} });
+    expect(usage.recordUse.mock.calls[2][1]).toMatchObject({ tool: 'list_staff', outcome: 'failed' });
+    await client.close();
+  });
+
+  it('a usage log that cannot be written never costs the person their answer', async () => {
+    usage.recordUse.mockRejectedValue(new Error('the log is down'));
+    const client = await connect(era);
+    const result = await client.callTool({ name: 'get_guide', arguments: {} });
+    expect(result.isError).toBeFalsy();
+    expect(textOf(result)).toContain('# My Fit Brain Analysis: guide');
     await client.close();
   });
 });
@@ -235,6 +279,19 @@ describe('the tools', () => {
         expect((field as { description?: string }).description, `${tool.name}.${key}`).toBeTruthy();
       }
     }
+  });
+
+  it('the usage log keeps short plain inputs and the size of an answer', () => {
+    expect(plainInputs({ period: 'last_7_days', limit: 20, late_now: true, metrics: ['calls_made', 'registrations'], odd: { a: 1 }, none: null })).toEqual({
+      period: 'last_7_days',
+      limit: 20,
+      late_now: true,
+      metrics: ['calls_made', 'registrations'],
+    });
+    expect((plainInputs({ client: 'x'.repeat(500) }).client as string).length).toBeLessThanOrEqual(201);
+    expect(plainInputs(undefined)).toEqual({});
+    expect(tableRows('**Calls**\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nA note.\n\n| C |\n| --- |\n| 5 |')).toBe(3);
+    expect(tableRows('No table here.')).toBe(0);
   });
 
   it('a failure tells the chat nothing about the inside', () => {
@@ -274,10 +331,11 @@ const SOURCES = [...filesUnder(join(ADMIN, 'lib', 'analysis')), join(ADMIN, 'app
   code: readFileSync(path, 'utf8'),
 }));
 
-/** The 17 views the login may read (migration 20261212000000) and the one function the tools may call. */
+/** The 18 views the login may read (migrations 20261212000000 and 20261212200000) and the one function the tools may call. */
 const VIEWS = new Set([
   'staff', 'questionnaires', 'people', 'clients', 'purchases', 'stages', 'assessment_payments', 'package_payments', 'calls',
   'call_attempts', 'call_events', 'presentations', 'packages', 'sessions', 'open_tasks', 'under_18_stops', 'settings',
+  'client_counsellors',
 ]);
 const FUNCTIONS = new Set(['counsellor_days']);
 /** What may stand before a "(" in a query: counting and choosing, the SQL words that take brackets, our one function. */
@@ -322,8 +380,13 @@ function queryProblems(query: string): string[] {
 
 describe('read-only locks in the code', () => {
   it('finds the connector\'s files and its queries', () => {
-    expect(SOURCES.length).toBeGreaterThanOrEqual(12);
-    expect(SOURCES.flatMap((s) => queries(s.code)).length).toBeGreaterThanOrEqual(10);
+    expect(SOURCES.length).toBeGreaterThanOrEqual(30);
+    expect(SOURCES.flatMap((s) => queries(s.code)).length).toBeGreaterThanOrEqual(80);
+    // Every tool file is among them.
+    for (const tool of TOOLS) {
+      if (tool.name === 'get_guide') continue;
+      expect(SOURCES.some((s) => s.path.endsWith(`/tools/${tool.name.replace(/_/g, '-')}.ts`)), tool.name).toBe(true);
+    }
   });
 
   it('never builds a query from text', () => {
@@ -354,6 +417,22 @@ describe('read-only locks in the code', () => {
     const called = [...live.matchAll(/\bcall<[^>]*>\(\s*'([^']+)'/g)].map((m) => m[1]).sort();
     expect(called).toEqual(['analysis_code_add', 'analysis_code_redeem', 'analysis_pass_check', 'analysis_pass_end', 'analysis_pass_renew']);
     expect([...live.matchAll(/\bcall\s*(?:<[^>]*>)?\(/g)].length).toBe(called.length + 1); // + the helper itself
+  });
+
+  it('the usage log is written through one fixed function, and read only with the staff member\'s own session', () => {
+    const code = readFileSync(join(ADMIN, 'lib', 'services', 'analysis-usage.ts'), 'utf8');
+    const live = code.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*')).join('\n');
+    // The server's own key is used in one place, and there it can only call the function that adds a line.
+    expect([...live.matchAll(/createAdminClient\(\)/g)].length).toBe(1);
+    expect(live).toContain("createAdminClient().rpc('analysis_usage_add'");
+    expect([...live.matchAll(/\.rpc\(\s*'([^']+)'/g)].map((m) => m[1]).sort()).toEqual(['analysis_usage_add', 'analysis_usage_people']);
+    expect([...live.matchAll(/\.from\(\s*'([^']+)'/g)].map((m) => m[1])).toEqual(['analysis_usage']);
+    expect(live).not.toMatch(/\.(insert|update|upsert|delete)\s*\(|\.schema\s*\(|\.storage\b|\bfetch\s*\(/);
+    // The tools cannot reach it: the connector's own folder never names it.
+    for (const { path, code: source } of SOURCES) {
+      if (path.endsWith('/api/mcp/route.ts')) continue;
+      expect(source, path).not.toMatch(/analysis-usage|analysis_usage/);
+    }
   });
 
   it('every query is one SELECT on the report views, with every value passed as a value', () => {

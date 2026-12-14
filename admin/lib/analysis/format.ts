@@ -1,7 +1,10 @@
 // Words and small text helpers of the analysis connector. Pure: no database, no Next.js.
 // The answers use the same words as the screens (stages, call names, roles), so a senior reads what the team reads.
 
-import { CALL_CHOICE_LABELS, CALL_KIND_LABELS, type CallChoice, type CallKind } from '../calls';
+import { presentationLabel } from '../booking';
+import { CALL_CHOICE_LABELS, CALL_KIND_LABELS, CALL_OUTCOME_LABELS, CALL_REASON_LABELS, type CallChoice, type CallKind, type CallOutcome, type CallReason } from '../calls';
+import { WORKING_DAY_MINUTES } from '../follow-ups';
+import { OFFLINE_METHOD_LABELS, type OfflineMethod } from '../offline-payments';
 import { PACKAGE_STARTED_LABEL, rupees } from '../package';
 import { JOURNEY_STAGE_LABELS } from '../purchases';
 import { ROLE_LABELS } from '../roles';
@@ -158,4 +161,131 @@ export function answer(...parts: (string | null | undefined | false)[]): string 
 /** Said under a list that was cut short. `narrower` = how this list can be made shorter, in the tool's own inputs. */
 export function moreNote(shown: number, total: number, narrower = 'a person, a stage or a shorter period'): string | null {
   return total > shown ? `Showing the first ${shown} of ${total}. To see the rest, ask for a narrower list (${narrower}) or a higher "limit".` : null;
+}
+
+/** Said under one page of a long list: which rows these are and how to get the next ones. */
+export function pageNote(shown: number, total: number, page: number, limit: number): string | null {
+  if (total <= shown && page === 1) return null;
+  if (shown === 0) return `There is no page ${page}: the list has ${total} ${total === 1 ? 'row' : 'rows'}.`;
+  const first = (page - 1) * limit + 1;
+  const last = first + shown - 1;
+  return last < total
+    ? `Showing rows ${first} to ${last} of ${total}. For the next rows ask again with "page": ${page + 1} (same inputs).`
+    : `Showing rows ${first} to ${last} of ${total} (the last page).`;
+}
+
+/** "75%" · "—" when there is nothing to divide by. */
+export function pct(part: number, whole: number): string {
+  return whole > 0 ? `${Math.round((part / whole) * 100)}%` : '—';
+}
+
+/** The middle value of a list (the "usual" one); null for an empty list. */
+export function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** A stretch of clock time in words: "under 1 hour" · "5 hours" · "3 days". */
+export function spanText(ms: number | null): string {
+  if (ms === null || !Number.isFinite(ms)) return '—';
+  const hours = ms / 3_600_000;
+  if (hours < 1) return 'under 1 hour';
+  if (hours < 36) return count(Math.round(hours), 'hour');
+  return count(Math.round(hours / 24), 'day');
+}
+
+/** A stretch of WORKING time in words: "25 min" · "3 h" · "2 working days". */
+export function workingSpan(minutes: number | null): string {
+  if (minutes === null || !Number.isFinite(minutes)) return '—';
+  const m = Math.round(minutes);
+  if (m < 1) return 'under 1 min';
+  if (m < 60) return `${m} min`;
+  if (m < WORKING_DAY_MINUTES) return `${Math.floor(m / 60)} h`;
+  const days = Math.floor(m / WORKING_DAY_MINUTES);
+  return `${days} working ${days === 1 ? 'day' : 'days'}`;
+}
+
+// --- More words of the screens ----------------------------------------------------------------------------------------
+
+/** The fixed reason chosen with Not interested. */
+export function reasonLabel(reason: string | null): string {
+  return reason ? (CALL_REASON_LABELS[reason as CallReason] ?? reason) : '—';
+}
+
+/** How a call closed, in the words of the call history. */
+export function outcomeText(kind: string, outcome: string | null): string {
+  if (!outcome) return '—';
+  if (kind === 'package' && outcome === 'done') return 'Client agreed';
+  return CALL_OUTCOME_LABELS[outcome as CallOutcome] ?? outcome;
+}
+
+/** The same after the word "closed": "assessment completed", not "Closed: assessment completed". */
+export function closedHow(kind: string, outcome: string | null): string {
+  return outcomeText(kind, outcome).replace(/^Closed: /, '');
+}
+
+/** analysis.*_payments.payment_state, in the words of the Payments page. */
+export const PAYMENT_STATES = ['paid', 'not_paid', 'failed', 'refund_needed', 'refunded', 'cancelled'] as const;
+export type PaymentState = (typeof PAYMENT_STATES)[number];
+export const PAYMENT_STATE_LABELS: Record<PaymentState, string> = {
+  paid: 'Paid',
+  not_paid: 'Not paid',
+  failed: 'Payment failed',
+  refund_needed: 'Refund needed',
+  refunded: 'Refunded',
+  cancelled: 'Cancelled',
+};
+export function paymentStateLabel(state: string): string {
+  return PAYMENT_STATE_LABELS[state as PaymentState] ?? state;
+}
+
+/** "Razorpay" · "Manual · UPI" · "Manual · Bank transfer" (the Method column of the Payments page). */
+export function methodText(manual: boolean, method: string | null): string {
+  if (!manual) return 'Razorpay';
+  return `Manual · ${OFFLINE_METHOD_LABELS[method as OfflineMethod] ?? 'Other'}`;
+}
+
+/** analysis.purchases.assessment_state, in the words of the Payments page. */
+export const ASSESSMENT_STATE_LABELS: Record<string, string> = {
+  not_logged_in: 'Not logged in',
+  not_started: 'Not started',
+  in_progress: 'In progress',
+  completed: 'Completed',
+};
+
+/** The state of a report presentation or a session. */
+export const SLOT_STATES = ['upcoming', 'done', 'not_marked_done', 'cancelled'] as const;
+export type SlotState = (typeof SLOT_STATES)[number];
+export const SLOT_STATE_WORDS: Record<SlotState, string> = {
+  upcoming: 'Upcoming',
+  done: 'Done',
+  not_marked_done: 'Not marked done',
+  cancelled: 'Cancelled',
+};
+export function slotStateLabel(state: string): string {
+  return SLOT_STATE_WORDS[state as SlotState] ?? state;
+}
+
+/** A slot as the screens show it: "Sun, 22 Nov 2026, 9:00–9:30 pm"; only the date when there is no slot. */
+export function slotText(day: string | null, start: string | null, end: string | null): string {
+  return day ? presentationLabel(day, start, end) : '—';
+}
+
+/** The same place written in different ways counts once: "  new DELHI " = "New Delhi". */
+export function placeName(text: string | null): string {
+  const clean = (text ?? '').trim().replace(/\s+/g, ' ');
+  if (!clean) return 'Not given';
+  return clean.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_m, gap: string, letter: string) => `${gap}${letter.toUpperCase()}`);
+}
+
+/** Counts of a list by a key, most first (ties by name). */
+export function tally<T>(rows: T[], key: (row: T) => string): [string, number][] {
+  const map = new Map<string, number>();
+  for (const row of rows) {
+    const k = key(row);
+    map.set(k, (map.get(k) ?? 0) + 1);
+  }
+  return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }

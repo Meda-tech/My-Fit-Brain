@@ -32,7 +32,7 @@ export function renderStaff(rows: StaffRow[], unassigned: { open: number; late: 
       sorted.map((r) => [r.name, roleLabel(r.role), r.is_active ? 'Yes' : 'No', r.clients ?? '—', r.open_tasks, r.late_tasks]),
     ),
     unassigned.open > 0 ? `Not assigned to anyone yet: ${count(unassigned.open, 'open task')}, ${unassigned.late} late.` : null,
-    'Clients = the clients a coordinator or a CRM person has today. Open tasks = calls to make, and for counsellors the report presentations and sessions not marked done yet.',
+    'Clients = the clients a coordinator, a CRM person or a counsellor has today (a counsellor gets a client when a report presentation or a session is booked with them). Open tasks = calls to make, and for counsellors the report presentations and sessions not marked done yet.',
   );
 }
 
@@ -40,7 +40,7 @@ export const listStaff = defineTool({
   name: 'list_staff',
   title: 'The team',
   description:
-    'Lists the staff of My Fit Brain with their role, how many clients each has today, and how many open and late tasks each has right now. ' +
+    'Lists the staff of My Fit Brain with their role, how many clients each coordinator, CRM person and counsellor has today, and how many open and late tasks each has right now. ' +
     'Use it to see who is in the team, to find the right name for another tool, or for a quick look at who is behind.',
   input: z.object({
     role: z.enum(STAFF_ROLES).optional().describe('Only this role. super_admin = admin, pc = process coordinator.'),
@@ -56,6 +56,7 @@ export const listStaff = defineTool({
                  CASE s.role
                    WHEN 'coordinator' THEN (SELECT count(*)::int FROM analysis.clients c WHERE c.coordinator_id = s.staff_id)
                    WHEN 'crm' THEN (SELECT count(*)::int FROM analysis.clients c WHERE c.crm_id = s.staff_id)
+                   WHEN 'counsellor' THEN (SELECT count(*)::int FROM analysis.client_counsellors x WHERE x.counsellor_id = s.staff_id)
                  END AS clients,
                  (SELECT count(*)::int FROM analysis.open_tasks t WHERE t.owner_id = s.staff_id) AS open_tasks,
                  (SELECT count(*)::int FROM analysis.open_tasks t WHERE t.owner_id = s.staff_id AND t.late_now) AS late_tasks

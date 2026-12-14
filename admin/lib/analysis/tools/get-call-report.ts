@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
 import { COORDINATOR_CALL_KINDS, CRM_CALL_KINDS } from '../../calls';
+import { workingMinutesBetween } from '../../follow-ups';
 import { read } from '../db';
-import { dateTime, nowLabel, type Period } from '../dates';
-import { RESPONSE_LABELS, TEAM_LABELS, answer, clientLabel, moreNote, roleLabel, share, table, taskLabel, type CallResponse, type StaffName, type Team } from '../format';
+import { bucketLabel, bucketOf, bucketsIn, dateTime, daysIn, nowLabel, type Period } from '../dates';
+import { RESPONSE_LABELS, TEAM_LABELS, answer, clientLabel, median, moreNote, roleLabel, share, table, taskLabel, workingSpan, type CallResponse, type StaffName, type Team } from '../format';
 import { findStaff, periodInput, staffInput, periodOf } from './inputs';
 import { defineTool } from './types';
 
@@ -50,7 +51,71 @@ export interface CallRow {
   total: number;
 }
 
+/** One call, lightly: for the numbers per day and for how late the late calls were. */
+export interface LightCall {
+  owner_name: string | null;
+  shows_at: Date | null;
+  first_due_at: Date | null;
+  first_attempt_at: Date | null;
+  response: string;
+}
+
+/** One call made, lightly: for the numbers per day. */
+export interface LightAttempt {
+  at: Date;
+  on_time: boolean | null;
+}
+
+export interface CallDetail {
+  calls: LightCall[];
+  attempts: LightAttempt[];
+  /** Show the table per day. */
+  perDay: boolean;
+  /** The rows were cut short: the detail is then left out, the totals stay exact. */
+  cut: boolean;
+}
+
 const CALL_LIST = 60;
+const DETAIL_MAX = 20_000;
+
+const inside = (at: Date | null, period: Period) => at !== null && new Date(at).toISOString() >= period.start && new Date(at).toISOString() < period.end;
+
+/** How late the late calls were, per person, in working time. */
+function delayRows(calls: LightCall[], period: Period, now: Date): (string | number)[][] {
+  const people = new Map<string, { late: number[]; waiting: number[] }>();
+  for (const c of calls) {
+    if (!c.first_due_at || !inside(c.first_due_at, period)) continue;
+    const due = new Date(c.first_due_at);
+    const who = c.owner_name ?? 'Not assigned yet';
+    const row = people.get(who) ?? { late: [], waiting: [] };
+    if (c.response === 'called_late' && c.first_attempt_at) row.late.push(workingMinutesBetween(due, new Date(c.first_attempt_at)));
+    else if (c.response === 'open_overdue') row.waiting.push(workingMinutesBetween(due, now));
+    else continue;
+    people.set(who, row);
+  }
+  return [...people.entries()]
+    .sort((a, b) => b[1].late.length + b[1].waiting.length - (a[1].late.length + a[1].waiting.length) || a[0].localeCompare(b[0]))
+    .map(([who, r]) => [
+      who,
+      r.late.length,
+      r.late.length > 0 ? workingSpan(median(r.late)) : '—',
+      r.late.length > 0 ? workingSpan(Math.max(...r.late)) : '—',
+      r.waiting.length,
+      r.waiting.length > 0 ? workingSpan(Math.max(...r.waiting)) : '—',
+    ]);
+}
+
+/** The numbers day by day. */
+function dayRows(detail: CallDetail, period: Period): (string | number)[][] {
+  return bucketsIn(period, 'day').map((day) => {
+    const due = detail.calls.filter((c) => c.first_due_at && inside(c.first_due_at, period) && bucketOf(c.first_due_at, 'day') === day);
+    const given = detail.calls.filter((c) => c.shows_at && inside(c.shows_at, period) && bucketOf(c.shows_at, 'day') === day).length;
+    const made = detail.attempts.filter((a) => bucketOf(a.at, 'day') === day);
+    const is = (response: string) => due.filter((c) => c.response === response).length;
+    const need = is('called_on_time') + is('called_late') + is('closed_after_due') + is('open_overdue');
+    return [bucketLabel(day, 'day'), given, due.length, is('called_on_time'), is('called_late'), is('closed_after_due') + is('open_overdue'), need > 0 ? share(is('called_on_time'), need) : '—', made.length];
+  });
+}
 
 /** Calls that needed a call by their due time: the on-time share is counted among these. */
 function needed(r: Pick<OwnedRow, 'on_time' | 'late' | 'never' | 'overdue'>): number {
@@ -66,9 +131,13 @@ export function renderCallReport(input: {
   owned: OwnedRow[];
   made: MadeRow[];
   calls: CallRow[] | null;
+  /** The calls and attempts lightly, for the per-day table and the delays. Left out = neither is shown. */
+  detail?: CallDetail | null;
   now: Date;
 }): string {
   const { period, staff, team, kind, owned, made, calls, now } = input;
+  const detail = input.detail && !input.detail.cut ? input.detail : null;
+  const delays = detail ? delayRows(detail.calls, period, now) : [];
   const filters = [
     staff ? `${staff.name} (${roleLabel(staff.role)})` : null,
     team ? TEAM_LABELS[team as Team] : null,
@@ -120,6 +189,11 @@ export function renderCallReport(input: {
           madeRows.map((r) => [r.made_by_name ?? 'Unknown', r.made, r.talked, r.not_picked, r.not_interested, share(r.on_time, r.made)]),
         )
       : 'No calls were made in this period.',
+    delays.length > 0 ? '**How late the late calls were** (working time: Monday to Saturday, 9 am to 6 pm)' : null,
+    delays.length > 0 ? table(['Person', 'Called late', 'Usual delay', 'Longest delay', 'Still not called', 'Longest wait so far'], delays) : null,
+    detail?.perDay ? '**Day by day**' : null,
+    detail?.perDay ? table(['Day', 'New calls given', 'Became due', 'Called on time', 'Called late', 'Never called or overdue', 'On time', 'Calls made'], dayRows(detail, period)) : null,
+    input.detail?.cut ? 'The delays and the day-by-day table are left out: too many calls in this period. Ask for a shorter period or one person.' : null,
     calls && calls.length > 0 ? '**The calls that became due in this period**' : null,
     calls && calls.length > 0
       ? table(
@@ -141,6 +215,7 @@ export function renderCallReport(input: {
       '- Called on time = the first call was made by the due time. Never called = nobody called and the call closed later by itself. Client did the step first = the client paid, finished or booked before the call was due, so no call was needed.',
       '- On time = called on time out of the calls that needed a call (called on time + called late + never called + not called yet, overdue).',
       '- Made on time = made by the due time in force then (the first due time, or the follow-up time chosen on the call before).',
+      '- Usual delay = the middle value of how long after the due time the first call was made, for the calls called late. Longest wait so far = for calls nobody has called yet.',
       '- The system keeps who has each client today, not who had them earlier: after "Move clients", older calls show under the new person. Calls made always stay with the person who made them.',
     ].join('\n'),
   );
@@ -152,6 +227,7 @@ export const getCallReport = defineTool({
   description:
     'How the team is doing on its calls in a period: for each person, how many new calls they were given, how many became due, how many were called on time, called late, never called or are still overdue, ' +
     'and how many calls each person actually made (talked, not picked, not interested). Answers "is Reetu calling on time?", "how many calls did Reetu get and make on 4 December?". ' +
+    'Also how late the late calls were (usual and longest delay, in working time) and, when asked, the numbers day by day. ' +
     'Name a staff member to see only their numbers together with the list of their calls. Covers coordinators (payment, assessment, booking, package calls) and CRM (welcome, reminder, session booking, instalment calls).',
   input: z.object({
     ...periodInput,
@@ -162,6 +238,7 @@ export const getCallReport = defineTool({
       .optional()
       .describe('Only one kind of call. Coordinators: payment, assessment, booking, package, pending_payment. CRM: welcome, reminder, session_booking, instalment.'),
     list_calls: z.boolean().optional().describe('Also list the calls one by one (default: yes when a staff member is named, else no).'),
+    per_day: z.boolean().optional().describe('Also show the numbers day by day (default: yes when a staff member is named and the period is 2 to 14 days; at most 62 days).'),
   }),
   async run(args, { now }) {
     const period = periodOf(args, now, 'last_7_days');
@@ -169,11 +246,13 @@ export const getCallReport = defineTool({
     const e = period.end;
     const team = args.team ?? null;
     const kind = args.kind ?? null;
+    const days = daysIn(period);
+    const cap = DETAIL_MAX + 1;
     const data = await read(async (sql) => {
       const staff = await findStaff(sql, args.staff);
       const who = staff?.staff_id ?? null;
       const list = args.list_calls ?? staff !== null;
-      const [owned, made, calls] = await Promise.all([
+      const [owned, made, calls, lightCalls, lightAttempts] = await Promise.all([
         sql<OwnedRow[]>`
           SELECT owner_id, owner_name, team,
                  (count(*) FILTER (WHERE shows_at >= ${s}::timestamptz AND shows_at < ${e}::timestamptz))::int AS given,
@@ -217,9 +296,31 @@ export const getCallReport = defineTool({
               ORDER BY first_due_at, call_id
               LIMIT ${CALL_LIST}`
           : null,
+        sql<LightCall[]>`
+          SELECT owner_name, shows_at, first_due_at, first_attempt_at, response
+          FROM analysis.calls
+          WHERE response <> 'no_call_due'
+            AND ((shows_at >= ${s}::timestamptz AND shows_at < ${e}::timestamptz) OR (first_due_at >= ${s}::timestamptz AND first_due_at < ${e}::timestamptz))
+            AND (${team}::text IS NULL OR team = ${team})
+            AND (${kind}::text IS NULL OR kind = ${kind})
+            AND (${who}::uuid IS NULL OR owner_id = ${who}::uuid)
+          ORDER BY first_due_at, call_id
+          LIMIT ${cap}`,
+        sql<LightAttempt[]>`
+          SELECT at, on_time
+          FROM analysis.call_attempts
+          WHERE at >= ${s}::timestamptz AND at < ${e}::timestamptz
+            AND (${team}::text IS NULL OR team = ${team})
+            AND (${kind}::text IS NULL OR kind = ${kind})
+            AND (${who}::uuid IS NULL OR made_by_id = ${who}::uuid)
+          ORDER BY at
+          LIMIT ${cap}`,
       ]);
-      return { staff, owned, made, calls };
+      return { staff, owned, made, calls, lightCalls, lightAttempts };
     });
-    return renderCallReport({ period, staff: data.staff, team, kind, owned: data.owned, made: data.made, calls: data.calls, now });
+    const perDay = (args.per_day ?? (data.staff !== null && days >= 2 && days <= 14)) && days <= 62;
+    const cut = data.lightCalls.length > DETAIL_MAX || data.lightAttempts.length > DETAIL_MAX;
+    const detail: CallDetail = { calls: data.lightCalls, attempts: data.lightAttempts, perDay, cut };
+    return renderCallReport({ period, staff: data.staff, team, kind, owned: data.owned, made: data.made, calls: data.calls, detail, now });
   },
 });

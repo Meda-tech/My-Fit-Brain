@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 import { read } from '../db';
 import { dateOnly, nowLabel, type Period } from '../dates';
-import { PURCHASE_STATUS_WORDS, STAGES_NOW, answer, callKindLabel, clientLabel, count, moreNote, rupees, stageLabel, table, type StaffName } from '../format';
-import { LIST_DEFAULT, findStaff, limitInput, periodInput, periodOf } from './inputs';
+import { PURCHASE_STATUS_WORDS, STAGES_NOW, answer, callKindLabel, clientLabel, count, pageNote, rupees, stageLabel, table, type StaffName } from '../format';
+import { LIST_DEFAULT, findStaff, limitInput, pageInput, pageOf, periodInput, periodOf } from './inputs';
 import { defineTool } from './types';
 
 // The rows of Admin → Purchases: every assessment purchase (paid, refunded, cancelled) and every open try (not paid).
@@ -45,9 +45,13 @@ export function renderPurchases(input: {
   filters: string[];
   totals: PurchaseTotals[];
   rows: PurchaseRow[];
+  page?: number;
+  limit?: number;
   now: Date;
 }): string {
   const { period, filters, totals, rows, now } = input;
+  const page = input.page ?? 1;
+  const limit = input.limit ?? LIST_DEFAULT;
   const head = `**Purchases** · ${period.label}${filters.length > 0 ? ` · ${filters.join(' · ')}` : ''}`;
   const all = totals.reduce((a, t) => a + t.n, 0);
   if (all === 0) return answer(head, `As of ${nowLabel(now)}.`, 'No purchases or tries match.');
@@ -63,19 +67,21 @@ export function renderPurchases(input: {
     head,
     `As of ${nowLabel(now)}.`,
     `**${count(all, 'row')}**: ${parts.join(', ')}.${notInterested > 0 ? ` Marked Not interested: ${notInterested}.` : ''}`,
-    table(
-      ['Date', 'Client', 'Assessment', 'Status', 'Stands at', 'Tries', 'Coordinator'],
-      rows.map((r) => [
-        dateOnly(r.paid_at ?? r.first_tried_at),
-        clientLabel(r.client_name, r.mobile_ending),
-        r.assessment_code,
-        PURCHASE_STATUS_WORDS[r.status] ?? r.status,
-        standing(r),
-        r.tries,
-        r.coordinator_name ?? 'Not assigned yet',
-      ]),
-    ),
-    moreNote(rows.length, all),
+    rows.length > 0
+      ? table(
+          ['Date', 'Client', 'Assessment', 'Status', 'Stands at', 'Tries', 'Coordinator'],
+          rows.map((r) => [
+            dateOnly(r.paid_at ?? r.first_tried_at),
+            clientLabel(r.client_name, r.mobile_ending),
+            r.assessment_code,
+            PURCHASE_STATUS_WORDS[r.status] ?? r.status,
+            standing(r),
+            r.tries,
+            r.coordinator_name ?? 'Not assigned yet',
+          ]),
+        )
+      : null,
+    pageNote(rows.length, all, page, limit),
     'Date = the day it was paid, else the day of the first try. Not paid = the person tried on the pay page and has not paid. "Stands at" is where the purchase is today. The assessment is shown as its code.',
   );
 }
@@ -86,7 +92,7 @@ export const listPurchases = defineTool({
   description:
     'Lists assessment purchases and unpaid tries, newest first, with the client (name and last 4 digits), the assessment, paid or not, the stage it stands at today, the number of tries and the coordinator. ' +
     'Filter by period, status, stage, coordinator, assessment or "not interested". Answers "who paid this week?", "who is stuck at the booking stage?", "who was marked Not interested?", "which tries never paid?". ' +
-    'The totals cover everything that matches, also when the list is cut short.',
+    'The totals cover everything that matches, also when the list is cut short; ask with "page" for the next rows.',
   input: z.object({
     ...periodInput,
     status: z.enum(STATUSES).optional().describe('paid, not_paid (tried on the pay page, not paid), refunded or cancelled.'),
@@ -100,6 +106,7 @@ export const listPurchases = defineTool({
     assessment: z.string().max(20).optional().describe('Only this assessment, by its code: IA (Intimacy) or MA (Mind).'),
     not_interested: z.boolean().optional().describe('true = only purchases marked Not interested; false = leave those out.'),
     limit: limitInput,
+    page: pageInput,
   }),
   async run(args, { now }) {
     const period = periodOf(args, now, 'last_30_days');
@@ -109,7 +116,7 @@ export const listPurchases = defineTool({
     const stage = args.stage ?? null;
     const code = args.assessment?.trim().toUpperCase() || null;
     const gone = args.not_interested ?? null;
-    const limit = args.limit ?? LIST_DEFAULT;
+    const { limit, page, offset } = pageOf(args);
     const data = await read(async (sql) => {
       const coordinator: StaffName | null = await findStaff(sql, args.coordinator);
       const who = coordinator?.staff_id ?? null;
@@ -136,7 +143,7 @@ export const listPurchases = defineTool({
             AND (${who}::uuid IS NULL OR coordinator_id = ${who}::uuid)
             AND (${gone}::boolean IS NULL OR (not_interested_at IS NOT NULL) = ${gone}::boolean)
           ORDER BY coalesce(paid_at, first_tried_at) DESC, purchase_id
-          LIMIT ${limit}`,
+          LIMIT ${limit} OFFSET ${offset}`,
       ]);
       return { coordinator, totals, rows };
     });
@@ -147,6 +154,6 @@ export const listPurchases = defineTool({
       code ? `assessment: ${code}` : null,
       gone === true ? 'Not interested only' : gone === false ? 'without Not interested' : null,
     ].filter((f): f is string => f !== null);
-    return renderPurchases({ period, filters, totals: data.totals, rows: data.rows, now });
+    return renderPurchases({ period, filters, totals: data.totals, rows: data.rows, page, limit, now });
   },
 });

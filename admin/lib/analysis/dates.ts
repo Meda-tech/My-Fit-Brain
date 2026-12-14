@@ -158,3 +158,69 @@ export function nowLabel(now: Date): string {
   const weekday = now.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'Asia/Kolkata' });
   return `${weekday}, ${dateTime(now)} (India time)`;
 }
+
+// --- Stretches next to a period, and buckets inside one ---------------------------------------------------------------
+
+/** How many days a period covers. */
+export function daysIn(period: Period): number {
+  return daysBetween(period.from, period.to) + 1;
+}
+
+/** The stretch of the same length just before a period (to compare with). */
+export function previousPeriod(period: Period): Period {
+  const days = daysIn(period);
+  const to = addDays(period.from, -1);
+  const from = addDays(to, -(days - 1));
+  const p = make(from, to);
+  return { ...p, label: `the ${days === 1 ? 'day' : `${days} days`} before (${p.label})` };
+}
+
+/** Today and the days after it: "Next 7 days (13 Dec 2026 to 19 Dec 2026)". */
+export function nextDays(now: Date, days: number): Period {
+  const today = istDay(now);
+  const p = make(today, addDays(today, days - 1));
+  return { ...p, label: `Next ${days} days (${p.label})` };
+}
+
+/** One number per day, per week (Monday to Sunday) or per month. */
+export const EVERY = ['day', 'week', 'month'] as const;
+export type Every = (typeof EVERY)[number];
+
+/** The step that reads well for a period: days up to a month, weeks up to four months, then months. */
+export function defaultEvery(period: Period): Every {
+  const days = daysIn(period);
+  return days <= 31 ? 'day' : days <= 120 ? 'week' : 'month';
+}
+
+/** The bucket a day falls in: the day itself, the Monday of its week, or "2026-12". */
+export function bucketOfDay(day: string, every: Every): string {
+  return every === 'day' ? day : every === 'week' ? weekMonday(day) : day.slice(0, 7);
+}
+
+/** The bucket a moment falls in (India time). */
+export function bucketOf(at: string | Date, every: Every): string {
+  return bucketOfDay(istDay(new Date(at)), every);
+}
+
+/** Every bucket of a period, in order, also the empty ones. */
+export function bucketsIn(period: Period, every: Every): string[] {
+  const out: string[] = [];
+  for (let day = period.from; day <= period.to; day = addDays(day, 1)) {
+    const key = bucketOfDay(day, every);
+    if (out[out.length - 1] !== key) out.push(key);
+  }
+  return out;
+}
+
+/** "4 Dec 2026" · "Week of 30 Nov 2026" · "Dec 2026". */
+export function bucketLabel(key: string, every: Every): string {
+  if (every === 'day') return dayLabel(key);
+  if (every === 'week') return `Week of ${dayLabel(key)}`;
+  return new Date(`${key}-15T12:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** "Sat, 12 Dec 2026" for a date. */
+export function weekdayLabel(day: string): string {
+  const weekday = new Date(`${day}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
+  return `${weekday}, ${dayLabel(day)}`;
+}

@@ -261,13 +261,15 @@ describe('answers', () => {
         { status: 'not_paid', n: 3, paise: 1050000, not_interested: 1 },
       ],
       rows,
+      page: 1,
+      limit: 2,
       now: NOW,
     });
     expect(text).toContain('· coordinator: Reetu Sharma');
     expect(text).toContain('**7 rows**: 4 paid (₹14,000), 3 not paid. Marked Not interested: 1.');
     expect(text).toContain('| 9 Dec 2026 | Asha Rao (mobile ending 4521) | IA | Paid | Presentation booking | 2 | Reetu Sharma |');
     expect(text).toContain('| 7 Dec 2026 | Not registered (mobile ending 9890) | MA | Not paid | Not interested (at the Payment call) | 3 | Not assigned yet |');
-    expect(text).toContain('Showing the first 2 of 7');
+    expect(text).toContain('Showing rows 1 to 2 of 7. For the next rows ask again with "page": 2 (same inputs).');
     expect(text).not.toMatch(/Intimacy|Mind Assessment/); // next to a client, an assessment is only its code
   });
 
