@@ -968,14 +968,14 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   page (`disconnectAnalysisAction`; a sign-out of the analysis connector, not business data). The connector's sign-in
   and renewals keep working too; the Team switch **Analysis access** is a save and is refused.
 
-### Analysis connector (read-only MCP), step 1: report views (owner, 2026-12-12; staging only so far)
+### Analysis connector (read-only MCP), step 1: report views (owner, 2026-12-12; on production since 2026-12-14)
 
 - The plan, the 24 tools and the five steps: `docs/tasks/50-analysis-mcp-research.md` (section 13 = what step 1
   built). Seniors will ask questions about the business from their own Claude ("how many came", "is Reetu calling on
   time"). **Read only; a client is a name + the last 4 digits of the number; no reports, answers, notes.**
 - Migration `20261212000000_analysis_views.sql`, checks `docs/tasks/50-analysis-views-verify.sql` (28 rows),
   behaviour test `supabase/staging/staging-test-analysis-views.sql` (36 rows, rolled back). Additive only: nothing
-  existing changed, no row written. Not on production yet (needed only when the connector goes live).
+  existing changed, no row written. On production since 2026-12-14, 11:06 am IST (row 61 of the production log).
 - **Schema `analysis`**: 17 report views (`staff`, `questionnaires`, `people`, `clients`, `purchases`, `stages`,
   `assessment_payments`, `package_payments`, `calls`, `call_attempts`, `call_events`, `presentations`, `packages`,
   `sessions`, `open_tasks`, `under_18_stops`, `settings`) and 6 read-only functions (`counsellor_days(from, to)` for
@@ -1003,7 +1003,7 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   `link_client_phone`), which cannot be closed for one login only.
 - Next: step 5 (real Claude on staging, then production). It waits for the owner. (Steps 2, 3 and 4 are below.)
 
-### Analysis connector, step 2: the server and the first six tools (owner, 2026-12-12; staging / local only)
+### Analysis connector, step 2: the server and the first six tools (owner, 2026-12-12; on `main` since 2026-12-14)
 
 - What was built: `docs/tasks/50-analysis-mcp-research.md` section 14. Admin app only; **no SQL file**. The only
   database action: the STAGING login `mcp_reader` got a password (`supabase/staging-mcp-login.ps1`, staging only;
@@ -1044,13 +1044,13 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   `node admin/scripts/analysis-ask.mjs get_call_report "staff=Test Coordinator" period=all_time`. The script signs in
   like Claude does (step 3).
 
-### Analysis connector, step 3: the sign-in (owner, 2026-12-12; staging / local only)
+### Analysis connector, step 3: the sign-in (owner, 2026-12-12; on production since 2026-12-14)
 
 - What was built: `docs/tasks/50-analysis-mcp-research.md` section 15. Migration `20261212100000_analysis_signin.sql`,
   checks `docs/tasks/51-analysis-signin-verify.sql` (22 rows), behaviour test
   `supabase/staging/staging-test-analysis-signin.sql` (94 rows, rolled back). Wider allowed values (standing
   permission): `profiles.role` + `analyst`. Additive; no existing rule dropped or changed. The client app is not
-  changed. Not on production yet.
+  changed. On production since 2026-12-14 (row 62 of the production log).
 - **Who may use the connector** (`analysis_may_use()`): an ACTIVE staff member who is a **super admin** or an
   **analyst**, or anyone else on the team with **Analysis access** switched on by a super admin (Admin → Team, button
   "Analysis access"; `analysis_access`, one open row per person, ended on switch off, never deleted;
@@ -1103,13 +1103,14 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   (`--as=<email>`, `--fresh`, `--renew`, `--cancel`).
 - Next: step 5 (real Claude on a public staging address, then production). It waits for the owner.
 
-### Analysis connector, step 4: all 24 tools and the usage log (owner, 2026-12-14; staging / local only)
+### Analysis connector, step 4: all 24 tools and the usage log (owner, 2026-12-14; on production since 2026-12-14)
 
 - What was built: `docs/tasks/50-analysis-mcp-research.md` section 16. Migration `20261212200000_analysis_usage.sql`,
   checks `docs/tasks/52-analysis-usage-verify.sql` (15 rows), behaviour test
   `supabase/staging/staging-test-analysis-usage.sql` (rolled back). Additive: one table, one report view, its
   functions, one access rule. **No allowed-values list touched; nothing existing dropped or changed.** Admin app only;
-  no new page, no new server action. The client app is not changed. Not on production yet.
+  no new page, no new server action. The client app is not changed. On production since 2026-12-14 (row 63 of the
+  production log).
 - **The 24 tools in five groups** (`GROUPS` in `lib/analysis/tools/index.ts`; `get_guide` and the lock test list them
   in this order): The whole business (`get_overview`, `get_funnel`, `get_trend`) · Clients and purchases
   (`get_purchase_summary`, `list_purchases`, `list_not_interested`, `get_client_summary`, `find_clients`,
@@ -1156,12 +1157,17 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
   numbers, yes / no and lists can be typed (`get_trend metrics=assessments_paid,money_received every=week`).
 - Next: step 5, below.
 
-### Analysis connector, step 5: the real Claude test and the go-live (owner, 2026-12-14; in progress)
+### Analysis connector, step 5: the real Claude test and the go-live (owner, 2026-12-14)
 
 - What was prepared: `docs/tasks/50-analysis-mcp-research.md` section 17. **The production steps, for the owner:
   `docs/deploy/analysis-connector-go-live.md`** (backup, the three SQL files with their checks, the password of
   `mcp_reader`, `ANALYSIS_DB_URL` on Vercel, the live check, giving access, switching it off). **No SQL file in
-  this step.** Admin app only. Still to come: the owner's test with the real Claude app, then production.
+  this step.** Admin app only.
+- **Go-live, 2026-12-14**: the three SQL files on production at 11:06 am IST (rows 61–63 of the production log;
+  run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-14-1104`; checks
+  49, 50, 51, 52 all true), then `main`. **Still the owner's**: the password of `mcp_reader` and `ANALYSIS_DB_URL` on
+  Vercel (steps 3 and 4 of the runbook), a Redeploy, and the first real question from Claude. Until then the
+  connector answers "not set up". From then on the owner runs production SQL again.
 - **Claude's servers call the connector**, so a test needs a public https address and a production build (only then
   is Claude the one app that may sign in). Vercel previews sit behind Vercel's sign-in wall, so the test ran from
   the developer's computer through Cloudflare's quick tunnel (owner's choice; `cloudflared.exe` in
@@ -1683,23 +1689,29 @@ existing migrations, `.env*` files.
   Package payments, money cards for each, one Filters button with a side sheet, one table, export of the list on
   screen; the side panel of the other pages slides like the Payments sheet. Admin app only; **no SQL**. Tested on
   staging with the fake logins.
-- **In progress: the read-only analysis connector (MCP)** (branches `step-analysis-mcp` (research) →
+- **Done on production except the owner's two settings: the read-only analysis connector (MCP), 2026-12-14,
+  11:06 am IST** (branches `step-analysis-mcp` (research) →
   `step-analysis-views` (step 1) → `step-analysis-server` (step 2) → `step-analysis-signin` (step 3) →
   `step-analysis-tools` (step 4) →
-  `step-analysis-go-live` (step 5); not merged, not pushed). Research
+  `step-analysis-go-live` (step 5), fast-forwarded into `main` and pushed): `20261212000000_analysis_views.sql`,
+  `20261212100000_analysis_signin.sql` and `20261212200000_analysis_usage.sql` on production before the admin app,
+  checks 50 (28/28), 51 (22/22), 52 (15/15) and 49 (5/5) all true (30, 37, 45, 47, 48 too); run by Claude with the
+  owner's permission for that go-live only, after a backup (`D:\Tech\Meda\backups\prod-2026-12-14-1104`). From then
+  on the owner runs production SQL again. **Still the owner's**: the password of `mcp_reader` and
+  `ANALYSIS_DB_URL` on Vercel (`docs/deploy/analysis-connector-go-live.md`, steps 3 and 4), then the first real
+  question from Claude; until then the connector answers "not set up". How it was built: Research
   (`docs/tasks/50-analysis-mcp-research.md`) and step 1, the report views and the read-only database login, on
   STAGING since 2026-12-12: `20261212000000_analysis_views.sql`, check 50 all true (28/28), behaviour test 36/36.
-  Waiting in `docs/deploy/production-log.md`; production needs it only when the connector goes live. Step 2
+  Step 2
   (2026-12-12): the server at `/api/mcp` and the first six tools, tried on staging data through `next dev`; no SQL
   file. Step 3 (2026-12-12): the sign-in (Allow screen, passes, Analysis access per person in Team, the Analyst role,
   the Analysis page) on STAGING: `20261212100000_analysis_signin.sql`, check 51 all true (22/22), behaviour test
-  94/94; waiting in `docs/deploy/production-log.md`. Step 4 (2026-12-14): the other 18 tools (24 in all) and the
+  94/94. Step 4 (2026-12-14): the other 18 tools (24 in all) and the
   usage log with the Questions asked card, on STAGING: `20261212200000_analysis_usage.sql`, check 52 all true (15/15),
-  behaviour test all true; all 24 tools tried on staging data; waiting in `docs/deploy/production-log.md`. Step 5
+  behaviour test all true; all 24 tools tried on staging data. Step 5
   (2026-12-14, branch `step-analysis-go-live`): the rehearsal of the Claude app passes on a production build with
   staging data through a public test address; the production steps are written
   (`docs/deploy/analysis-connector-go-live.md`); no SQL file in this step. The real Claude app signed in on staging
   (three passes); its questions could not be tried there, because Cloudflare's free test address blocks Claude's
-  servers. Still to come: production (the three waiting SQL files, the password, the Vercel setting, then `main`),
-  with the first real question as its live check. See "Analysis connector".
+  servers, so the first real question is asked on the live address. See "Analysis connector".
 - Next: Task 07 — polish.

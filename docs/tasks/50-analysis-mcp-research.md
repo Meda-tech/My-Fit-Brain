@@ -275,7 +275,8 @@ screen after signing in); `lib/auth.ts`, the Supabase helpers and existing rules
    Analyst role in Team. **Done on staging, 2026-12-12** (see "Step 3: what was built" below).
 4. The remaining tools, tests, usage log. **Done on staging, 2026-12-14** (see "Step 4: what was built" below).
 5. Real Claude against staging data; the owner tests; then production SQL, the new setting, and the seniors connect.
-   **Made ready and rehearsed, 2026-12-14; the owner's test and production still to come** (see "Step 5" below).
+   **2026-12-14: rehearsed; the real Claude app signed in on staging; the SQL and the app are on production. Still
+   the owner's: the password, the Vercel setting and the first real question** (see "Step 5" below).
 
 ## 13. Step 1: what was built (staging, 2026-12-12)
 
@@ -730,7 +731,7 @@ text, only plain values in a `${…}`. The test now fails if a tool file is not 
   password of `mcp_reader` set by hand, `ANALYSIS_DB_URL` on Vercel, `NEXT_PUBLIC_ADMIN_URL` = the live address.
 - Open: Anthropic on the public Privacy page; which Claude plan the seniors use; ChatGPT.
 
-## 17. Step 5: the real Claude test and the go-live (prepared 2026-12-14; the owner's test and production still to come)
+## 17. Step 5: the real Claude test and the go-live (2026-12-14; SQL and app on production, the owner's two settings still to come)
 
 Step 5 has three parts: (a) everything made ready and rehearsed, **done**; (b) the owner tries the real Claude app
 against staging data, **to do**; (c) production, **to do, only when the owner says so**. **No SQL file.** Admin app
@@ -812,11 +813,17 @@ question answered; renewal). 354 tests, type check and lint pass.
   as the standard says for a server without sessions; a client that does not accept both answer formats gets 406.
 - Decision (owner, 2026-12-14): no second tunnel; the first real question is asked on the live address.
 
+**Production, 2026-12-14**
+
+- Backup `prod-2026-12-14-1104`; eight read-only pre-checks true (nothing of the connector on production yet).
+- The three SQL files at 11:06 am IST, one at a time, each followed by its checks: 50 (28/28), 51 (22/22),
+  52 (15/15), 49 (5/5); and as a regression 30, 37, 45, 47, 48, all true. Run by Claude with the owner's permission
+  for this go-live only. Then `main` (fast-forward) was pushed.
+
 **Still to do**
 
-- **(c) Production**, by `docs/deploy/analysis-connector-go-live.md`: the three SQL files, the password of
-  `mcp_reader`, `ANALYSIS_DB_URL` on Vercel, then `main`. The first real question from Claude is part of its live
-  check; nobody else is connected until then.
+- **By the owner** (`docs/deploy/analysis-connector-go-live.md`, steps 3, 4 and 6): the password of `mcp_reader`,
+  `ANALYSIS_DB_URL` on Vercel, Redeploy, then the first real question from Claude. Nobody is connected until then.
 - After it: confirm the words of Claude's buttons on the Analysis page (the desktop app calls the place
   **Plugins**), and that the questions land in Questions asked.
 - Open for the owner: a line naming Anthropic on the public Privacy page (2026-12-14: not now, decide at go-live);

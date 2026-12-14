@@ -80,6 +80,9 @@ token table).
 | 58 | `20261205000000_read_only_mode.sql` (Read-only mode: new tables `read_only_mode`, `read_only_mode_log`, new function `read_only_set()`; removes nothing; nothing existing changed) | 2026-12-05, 11:43:17 am IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-05-1142`), BEFORE the new admin app. Check 47: 6 true, 0 false; the switch is off. Branch `step-read-only-mode` fast-forwarded into `main` and pushed right after |
 | 59 | `20261205100000_package_plans.sql` (Custom payment plan per client package: new table `package_plans`, new functions `package_plan_save()`, `package_plan_clear()`, `package_plan_apply()`, `package_plan_milestones()`, `crm_plan_purchase_ids()` and the 3-argument `package_session_required()` / `package_next_milestone()`; `package_balance`, `package_settle`, `package_session_blocked`, `crm_calls_sync`, `crm_tasks`, `crm_packages` read the client's own plan before Settings; removes nothing; no allowed-values list touched) | 2026-12-05, 2:32:26 pm IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-05-1431` and a read-only check that production's six functions were the versions the file was built from), BEFORE the new admin app. Check 48: 10 true, 0 false (27, 37, 38, 39, 40, 42, 47 all true too); no custom plan exists yet. Branch `step-package-plans` fast-forwarded into `main` and pushed right after |
 | 60 | `20261211000000_access_rules_once_per_query.sql` (admin speed, step 2: 33 existing access rules ask their helper once per read, `(SELECT public.is_super_admin())`, instead of once per row; **changes existing access rules, with the owner's yes of 2026-12-11**; who sees or changes what is the same; no data touched; no rule, table or function added or dropped) | 2026-12-11, 12:10:47 pm IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-11-1209`; before it, check 49 read-only showed the same 33 rules as staging with the same commands and roles). The file reported 33 rules rewritten. Check 49: 5 true, 0 false. Also run read-only after: 21 (16/16), 30 (7/7), 37 (20/20), 39 (16/16), 40 (15/15), 41 (8/8), 45 (9/9), 47 (6/6), 48 (10/10). Branch `step-access-rules-speed` (with `step-admin-speed`: admin speed step 1, no SQL) fast-forwarded into `main` and pushed right after |
+| 61 | `20261212000000_analysis_views.sql` (analysis connector, step 1: the schema `analysis` with 17 report views and 6 read-only functions, and the database login `mcp_reader`, which reads those views and nothing else; **removes nothing; no existing table, function or access rule changed; no row written**) | 2026-12-14, 11:06:24 am IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-14-1104`; before it, read-only: 8 pre-checks true (nothing of the connector on production yet, the role list under the name the file expects), check 49 5/5). Check 50: 28 true, 0 false. The login could not log in until its password was set by the owner. |
+| 62 | `20261212100000_analysis_signin.sql` (analysis connector, step 3: the sign-in. Staff role **Analyst**; `analysis_access`, `analysis_codes`, `analysis_passes` (fingerprints only) and their functions; eight "not for an analyst" access rules next to the existing ones; **wider allowed values, standing permission: `profiles.role` + `analyst`**; removes nothing, no row changed) | 2026-12-14, 11:06:44 am IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-14-1104`). Check 51: 22 true, 0 false. Check 49: 5 true, 0 false. |
+| 63 | `20261212200000_analysis_usage.sql` (analysis connector, step 4: the usage log `analysis_usage` (who asked what, never the answer; super admins read; never changed or removed), `analysis_usage_add()`, `analysis_usage_people()`, and the 18th report view `analysis.client_counsellors`; **removes nothing; no allowed-values list touched**) | 2026-12-14, 11:06:56 am IST (run by Claude with the owner's permission for this go-live only, after the backup `prod-2026-12-14-1104`). Check 52: 15 true, 0 false. Run again read-only after it: 49 (5/5), 50 (28/28), 51 (22/22), and as a regression 30 (7/7), 37 (20/20), 45 (9/9), 47 (6/6), 48 (10/10). The live apps' public pages answered as before. The admin app with the connector went live after these files. |
 
 ## One-time data fixes (not migrations)
 
@@ -90,47 +93,14 @@ token table).
 
 ## To paste later, in order
 
-1. `20261212000000_analysis_views.sql` — step 1 of the read-only analysis connector (MCP): a new schema `analysis`
-   with 17 report views and 6 read-only functions, and the database login `mcp_reader`, which may read those views
-   and nothing else. **Removes nothing; no existing table, function or access rule is changed; no row is written.**
-   On staging since 2026-12-12 (checks 28 of 28 true, behaviour test 36 of 36 true). After pasting, run
-   `docs/tasks/50-analysis-views-verify.sql` (every row must say true).
-   - Production does not need it until the connector itself goes live (step 5 of
-     `docs/tasks/50-analysis-mcp-research.md`); pasting it earlier is harmless.
-   - The login cannot log in until its password is set by hand, at that go-live. **Do not type a password into the
-     SQL Editor** (the editor saves it and the database log keeps such lines):
-     `node admin/scripts/analysis-login-password.mjs` makes the password on the owner's computer and prints an
-     `ALTER ROLE mcp_reader …` line that holds only its fingerprint (step 3 of
-     `docs/deploy/analysis-connector-go-live.md`).
-2. `20261212100000_analysis_signin.sql` — step 3 of the analysis connector: the sign-in. The new staff role
-   **Analyst**; who may use the connector (`analysis_access`, the Team switch); sign-in codes and passes
-   (`analysis_codes`, `analysis_passes`; fingerprints only, never a code or pass itself); their functions; eight
-   "not for an analyst" access rules next to the existing ones. **Removes nothing; no existing table, function or
-   access rule is changed.** It replaces the allowed-values list of `profiles.role` with a WIDER one (+ `analyst`;
-   standing permission; no row changed). On staging since 2026-12-12 (checks 22 of 22 true, behaviour test 94 of 94
-   true). After pasting, run `docs/tasks/51-analysis-signin-verify.sql` (every row must say true), and
-   `docs/tasks/49-access-rules-verify.sql` (5 rows true).
-   - Paste it BEFORE the admin app with step 3 goes live (the Team page and the menu read the new table and
-     functions). Like file 1, production needs it only when the connector goes live (step 5).
-   - `docs/tasks/37-package-part-payments-crm-verify.sql` now knows the role `analyst` (its list of known roles).
-3. `20261212200000_analysis_usage.sql` — step 4 of the analysis connector: the usage log (`analysis_usage`: who
-   asked what through the connector and when; never the answer; only super admins read it; a line is never changed
-   or removed), its two functions (`analysis_usage_add`, `analysis_usage_people`), and one more report view for the
-   connector's login, `analysis.client_counsellors` (which counsellor has which client today; a client is a name +
-   last 4 digits). **Removes nothing; no existing table, function, view or access rule is changed; no
-   allowed-values list is touched.** On staging (checks 15 of 15 true and behaviour test all true, last run 2026-12-14).
-   After pasting, run `docs/tasks/52-analysis-usage-verify.sql` (every row must say true),
-   `docs/tasks/49-access-rules-verify.sql` (5 rows true), and again `docs/tasks/50-analysis-views-verify.sql` and
-   `docs/tasks/51-analysis-signin-verify.sql` (their "exactly these views" rows now expect this file's view too).
-   - Paste it AFTER files 1 and 2 and BEFORE the admin app with step 4 goes live (the Analysis page and the
-     connector read the new table, functions and view). Like files 1 and 2, production needs it only when the
-     connector goes live (step 5).
-   - Until this file is on a database, checks 50 and 51 still pass there: their rows accept the 17 views with or
-     without the 18th.
+Nothing is waiting.
 
-**The three files above go live together, with the analysis connector.** The steps in order (backup, the files and
-their checks, the password of `mcp_reader`, the Vercel setting, the live check, switching it off):
-`docs/deploy/analysis-connector-go-live.md`. Step 5 of the connector adds no SQL file.
+The three files of the analysis connector (`20261212000000_analysis_views.sql`, `20261212100000_analysis_signin.sql`,
+`20261212200000_analysis_usage.sql`) went live on 2026-12-14, 11:06 am IST: rows 61–63 above. What is still the
+owner's, by `docs/deploy/analysis-connector-go-live.md`: the password of `mcp_reader` (step 3; never typed into the
+SQL Editor, `node admin/scripts/analysis-login-password.mjs` prints a line with its fingerprint only) and
+`ANALYSIS_DB_URL` on Vercel (step 4). Until both are done the connector answers "not set up"; nothing else waits
+for them.
 
 (`20261211000000_access_rules_once_per_query.sql` went live on 2026-12-11, 12:10 pm IST: row 60 above.)
 
@@ -214,6 +184,7 @@ the flow), 19 clients, 25 payments; open calls: 9 Booking and 1 Payment, all due
 
 | Date | What | Result |
 |---|---|---|
+| 2026-12-14, 11:04 am IST | Full production backup before rows 61–63 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-14-1104` | full.dump (pg_dump -Fc) 1,282,423 bytes; schema.sql 721,913; data.sql 2,092,946. The dump lists 82 tables with data; the schema file held nothing of the connector yet |
 | 2026-12-05, 11:42 am IST | Full production backup before row 58 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-05-1142` | full.dump (pg_dump -Fc) 1,174,567 bytes; schema.sql 697,985; data.sql 1,765,594 |
 | 2026-12-11, 12:09 pm IST | Full production backup before row 60 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-11-1209` | full.dump (pg_dump -Fc) 1,254,385 bytes; schema.sql 720,723; data.sql 1,986,791 |
 | 2026-12-05, 2:31 pm IST | Full production backup before row 59 (`supabase/prod-readonly.ps1 -Backup`) into `D:\Tech\Meda\backups\prod-2026-12-05-1431` | full.dump (pg_dump -Fc) 1,184,004 bytes; schema.sql 703,985; data.sql 1,769,241 |

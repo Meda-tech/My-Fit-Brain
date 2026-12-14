@@ -4,6 +4,12 @@ For the owner. The connector lets chosen company people ask questions about the 
 It is **read only**: nothing can be added or changed through it. What it is and what it shows:
 `docs/tasks/50-analysis-mcp-research.md`.
 
+> **Where it stands (2026-12-14).** Steps 1, 2 and 5 are **done**: backup `prod-2026-12-14-1104`, the three SQL
+> files on production at 11:06 am IST with every check true, and `main` pushed (run by Claude with the owner's
+> permission for this go-live only). **Still to do, by the owner: step 3 (the password), step 4 (the Vercel
+> setting), press Redeploy on the admin project, then step 6 (the live check).** Until then the connector answers
+> "not set up"; everything else works as before.
+
 You run every production step yourself. Plan about **40 minutes**, in one sitting, on a working day.
 
 | Step | What | Time |
