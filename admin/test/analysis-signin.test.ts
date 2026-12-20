@@ -5,7 +5,7 @@ import { GET as resourceMetadataAtPath } from '../app/.well-known/oauth-protecte
 import { GET as resourceMetadata } from '../app/.well-known/oauth-protected-resource/route';
 import { POST as token } from '../app/api/oauth/token/route';
 import { POST as allow } from '../app/auth/analysis/allow/route';
-import { CLAUDE_CALLBACKS, CLAUDE_CODE_CLIENT_ID, DEV_CLIENT_ID, TYPED_CLIENT_ID, appFor, devAppsAllowed } from '../lib/connect/apps';
+import { ANKUSH_OS_CALLBACK, ANKUSH_OS_CLIENT_ID, CLAUDE_CALLBACKS, CLAUDE_CODE_CLIENT_ID, DEV_CLIENT_ID, TYPED_CLIENT_ID, appFor, devAppsAllowed } from '../lib/connect/apps';
 import { endedText, splitConnections } from '../lib/connect/connections';
 import {
   REFUSED,
@@ -127,6 +127,31 @@ describe('the apps that may sign in (a closed list)', () => {
     }
   });
 
+  it('Ankush OS: its own client ID and its one return address, also in production', () => {
+    expect(ANKUSH_OS_CALLBACK).toBe('https://os.ankushmehta.in/api/connect/mfb/callback');
+    expect(appFor(ANKUSH_OS_CLIENT_ID, ANKUSH_OS_CALLBACK, { dev: false })).toEqual({ key: 'ankush-os', name: 'Ankush OS' });
+    expect(appFor(ANKUSH_OS_CLIENT_ID, ANKUSH_OS_CALLBACK, { dev: true })?.key).toBe('ankush-os');
+    // Any other return address, the old vercel.app one included, is refused.
+    for (const redirect of [
+      'https://ankush-os.vercel.app/api/connect/mfb/callback',
+      'https://os.ankushmehta.in/api/connect/mfb/callback/',
+      'https://os.ankushmehta.in/api/connect/mfb/callback?next=https://evil.example',
+      'https://os.ankushmehta.in/api/connect/mfb/callback#x',
+      'http://os.ankushmehta.in/api/connect/mfb/callback',
+      'https://os.ankushmehta.in.evil.example/api/connect/mfb/callback',
+      'https://os.ankushmehta.in/api/connect/other/callback',
+      ...CLAUDE_CALLBACKS,
+      LOOPBACK,
+      '',
+    ]) {
+      expect(appFor(ANKUSH_OS_CLIENT_ID, redirect, { dev: false }), redirect).toBeNull();
+    }
+    // Its return address never lets another name in: not Claude's, not a near miss.
+    for (const id of [CLAUDE_ID, TYPED_CLIENT_ID, DEV_CLIENT_ID, 'Ankush-OS', 'ankush-os ', 'ankush', '']) {
+      expect(appFor(id, ANKUSH_OS_CALLBACK, { dev: false }), id).toBeNull();
+    }
+  });
+
   it('the two developer apps exist only on a developer\'s computer', () => {
     expect(appFor(DEV_CLIENT_ID, LOOPBACK, { dev: true })).toEqual({ key: 'dev', name: 'Developer test' });
     expect(appFor(CLAUDE_CODE_CLIENT_ID, 'http://localhost:40123/callback', { dev: true })).toEqual({ key: 'claude-code', name: 'Claude Code' });
@@ -234,6 +259,21 @@ describe('a sign-in request (what reaches the Allow screen)', () => {
     // Without state, resource or scope it is still good; a slash at the end of the address is the same address.
     expect(asked({ ...GOOD, state: undefined, resource: undefined, scope: undefined })).toMatchObject({ ok: true, request: { state: null, resource: MCP } });
     expect(asked({ ...GOOD, resource: `${MCP}/` })).toMatchObject({ ok: true, request: { resource: MCP } });
+  });
+
+  it('a good request from Ankush OS is accepted in production; a wrong one goes back to its own address', () => {
+    const ankush = { ...GOOD, client_id: ANKUSH_OS_CLIENT_ID, redirect_uri: ANKUSH_OS_CALLBACK };
+    expect(asked(ankush)).toEqual({
+      ok: true,
+      request: { app: { key: 'ankush-os', name: 'Ankush OS' }, clientId: ANKUSH_OS_CLIENT_ID, redirectUri: ANKUSH_OS_CALLBACK, state: 'abc 123', challenge: CHALLENGE, resource: MCP },
+    });
+    expect(asked({ ...ankush, state: undefined, resource: undefined, scope: undefined })).toMatchObject({ ok: true, request: { resource: MCP } });
+    // PKCE S256 is required for it too.
+    const noPkce = asked({ ...ankush, code_challenge_method: 'plain' });
+    expect(noPkce).toMatchObject({ ok: false, kind: 'back' });
+    if (!noPkce.ok && noPkce.kind === 'back') expect(noPkce.url.startsWith(`${ANKUSH_OS_CALLBACK}?error=invalid_request`)).toBe(true);
+    // The old vercel.app address is not on the list.
+    expect(asked({ ...ankush, redirect_uri: 'https://ankush-os.vercel.app/api/connect/mfb/callback' })).toEqual({ ok: false, kind: 'stop' });
   });
 
   it('an app we do not know is stopped here: the person is never sent anywhere', () => {

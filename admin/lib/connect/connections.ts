@@ -2,7 +2,7 @@ import type { Connection } from '../services/analysis-access';
 
 // Plain words for a connection of the analysis connector that is no longer working (the Analysis page).
 
-const SAFETY = 'Ended for safety: a sign-in key was used twice. Connect again from Claude.';
+const SAFETY = 'Ended for safety: a sign-in key was used twice. Connect again from the app.';
 
 /** Why a connection is not working, or null while it is. `now` in milliseconds. */
 export function endedText(c: Pick<Connection, 'live' | 'endedAt' | 'endedReason' | 'endedByName' | 'renewBy'>, now: number): string | null {

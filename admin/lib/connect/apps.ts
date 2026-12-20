@@ -6,7 +6,7 @@
 // (PKCE). So every app here is a pair: how it names itself + the exact return address.
 
 export interface ConnectApp {
-  key: 'claude' | 'claude-code' | 'dev';
+  key: 'claude' | 'ankush-os' | 'claude-code' | 'dev';
   /** Shown on the Allow screen and in the list of connections. */
   name: string;
 }
@@ -26,6 +26,13 @@ const CLAUDE_HOSTS: readonly string[] = ['claude.ai', 'claude.com'];
  */
 export const TYPED_CLIENT_ID = 'my-fit-brain-analysis';
 
+/**
+ * Ankush OS, the MD's own app (owner, 2026-12-20). It signs in like Claude does (a public app: no secret, PKCE S256),
+ * with a client ID we gave it and ONE return address on its own domain. Both must match exactly.
+ */
+export const ANKUSH_OS_CLIENT_ID = 'ankush-os';
+export const ANKUSH_OS_CALLBACK = 'https://os.ankushmehta.in/api/connect/mfb/callback';
+
 /** Claude Code (the developer tool). Its sign-in comes back to the developer's own computer. Development only. */
 export const CLAUDE_CODE_CLIENT_ID = 'https://claude.ai/oauth/claude-code-client-metadata';
 
@@ -36,7 +43,7 @@ type Env = Record<string, string | undefined>;
 
 /**
  * The two development apps exist only under `next dev` on a developer's computer. A production build (Vercel,
- * `next start`) knows Claude and nothing else.
+ * `next start`) knows Claude and Ankush OS and nothing else.
  */
 export function devAppsAllowed(env: Env = process.env): boolean {
   return env.NODE_ENV !== 'production' && env.VERCEL_ENV !== 'production';
@@ -70,6 +77,7 @@ function isOwnComputer(redirectUri: string): boolean {
 /** The app behind a sign-in request, or null when it is not on the list. */
 export function appFor(clientId: string, redirectUri: string, opts: { dev: boolean }): ConnectApp | null {
   if (isClaudeId(clientId) && CLAUDE_CALLBACKS.includes(redirectUri)) return { key: 'claude', name: 'Claude' };
+  if (clientId === ANKUSH_OS_CLIENT_ID && redirectUri === ANKUSH_OS_CALLBACK) return { key: 'ankush-os', name: 'Ankush OS' };
   if (!opts.dev) return null;
   if (clientId === CLAUDE_CODE_CLIENT_ID && isOwnComputer(redirectUri)) return { key: 'claude-code', name: 'Claude Code' };
   if (clientId === DEV_CLIENT_ID && isOwnComputer(redirectUri)) return { key: 'dev', name: 'Developer test' };

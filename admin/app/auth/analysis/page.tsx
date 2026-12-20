@@ -13,8 +13,8 @@ import { myAnalysisAccess } from '../../../lib/services/analysis-access';
 import { ADMIN_URL } from '../../../lib/site';
 import { createClient } from '../../../lib/supabase/server';
 
-// The Allow screen of the analysis connector. Claude opens it in the person's browser when they connect; the person
-// signs in to the staff portal as always and presses Allow. The page lives under /auth, which the session proxy
+// The Allow screen of the analysis connector. Claude (or Ankush OS, see lib/connect/apps.ts) opens it in the person's
+// browser when they connect; the person signs in to the staff portal as always and presses Allow. The page lives under /auth, which the session proxy
 // lets through, so it asks for the sign-in itself (and comes back here after it).
 
 export const dynamic = 'force-dynamic';
@@ -61,7 +61,7 @@ export default async function AllowPage({ searchParams }: { searchParams: Promis
     return (
       <Message title="This sign-in link cannot be used">
         <p>It does not come from an app we allow.</p>
-        <p>If you were adding the My Fit Brain connector in Claude, remove it there and add it again with the address from the staff portal.</p>
+        <p>If you were adding the My Fit Brain connector in Claude, remove it there and add it again with the address from the staff portal. In any other app, ask the My Fit Brain team.</p>
       </Message>
     );
   }
@@ -125,7 +125,7 @@ export default async function AllowPage({ searchParams }: { searchParams: Promis
           </Card>
 
           <Notice variant="info" icon={<ShieldCheck size={18} strokeWidth={2} />} className="mt-4">
-            Press Allow only if you just added the My Fit Brain connector in your own Claude.
+            Press Allow only if you just connected My Fit Brain in your own {app}.
           </Notice>
 
           <form method="post" action={ALLOW_PATH} className="mt-6 flex flex-col gap-3 sm:flex-row-reverse">
@@ -145,7 +145,7 @@ export default async function AllowPage({ searchParams }: { searchParams: Promis
       ) : (
         <>
           <p className="mt-5 text-[16px] leading-6 text-ink-soft">
-            A super admin can switch it on for you in Admin → Team. Then connect again from Claude.
+            A super admin can switch it on for you in Admin → Team. Then connect again from {app}.
           </p>
           <form method="post" action={ALLOW_PATH} className="mt-6">
             <RequestFields request={request} />

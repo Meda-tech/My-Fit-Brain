@@ -1077,6 +1077,10 @@ ratings again unless the owner asks. On production since 2026-12-03, 4:40 pm IST
     claude.ai / claude.com, or the typed id `my-fit-brain-analysis`). Claude Code and the test client `mfb-dev`
     (loopback return address) exist only under `next dev` (`devAppsAllowed()`). Adding an app = one entry there,
     with its exact return address; never a pattern.
+  - **Ankush OS** (the MD's own app, owner 2026-12-20): client id `ankush-os` + the return address
+    `https://os.ankushmehta.in/api/connect/mfb/callback`, both exact, in production too (not the vercel.app
+    address). A public app like Claude: no client secret, PKCE S256. The person still signs in with their own staff
+    login and needs analysis access; the Allow screen and the connections list name it "Ankush OS". No SQL.
   - **PKCE S256 required**; code 5 minutes, one use; pass 1 hour; renewal key 30 days, replaced on every renewal, the
     previous one good for 2 more minutes, then reuse ends the connection; a code used twice ends its pass. The
     database keeps only SHA-256 fingerprints (`fingerprint()`), never a code, pass or key.
@@ -1724,4 +1728,6 @@ existing migrations, `.env*` files.
   (`docs/deploy/analysis-connector-go-live.md`); no SQL file in this step. The real Claude app signed in on staging
   (three passes); its questions could not be tried there, because Cloudflare's free test address blocks Claude's
   servers, so the first real question is asked on the live address. See "Analysis connector".
+- Built 2026-12-20 (branch `step-ankush-os-app`, not merged): **Ankush OS may connect to the analysis connector**
+  (one entry in `lib/connect/apps.ts`, tests, the Allow screen names the app). Admin app only; no SQL.
 - Next: Task 07 — polish.
